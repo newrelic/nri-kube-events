@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## Unreleased
 
+## v2.25.1 - 2026-11-30
+
+### ⛓️ Dependencies
+- Updated go module directive to v1.27.4
+
 ## v2.25.0 - 2026-11-16
 
 ### 🚀 Enhancements
