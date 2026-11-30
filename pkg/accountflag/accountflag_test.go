@@ -386,7 +386,7 @@ func TestParseCommands(t *testing.T) {
 		{name: "on", body: flagOn.body, enabled: true, found: true},
 		{name: "empty object", body: `{}`},
 		{name: "other command name", body: `{"return_value":[{"name":"backoff_command_channel","arguments":{"delay":5}}]}`},
-		{name: "enabled missing", body: commands(`{"name":"set_feature_flag","arguments":{"category":"Infra_Agent","flag":"k8s_object_state_enabled"}}`)},
+		{name: "enabled missing", body: commands(`{"name":"set_feature_flag","arguments":{"category":"Infra_Agent","flag":"k8s_advanced_object_state_enabled"}}`)},
 		{name: "unrelated malformed arguments", body: commands(`{"name":"set_feature_flag","arguments":"x"}`, flagCmd(Category, Flag, true)), enabled: true, found: true},
 		{name: "not json", body: "not json", wantErr: true},
 		{name: "array", body: "[]", wantErr: true},

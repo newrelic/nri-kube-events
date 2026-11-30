@@ -47,7 +47,7 @@ func (s State) String() string {
 const (
 	// Category and Flag name the set_feature_flag command that carries the collection flag.
 	Category = "Infra_Agent"
-	Flag     = "k8s_object_state_enabled"
+	Flag     = "k8s_advanced_object_state_enabled"
 
 	DefaultInterval       = 60 * time.Second
 	DefaultInitialBackoff = 10 * time.Second
