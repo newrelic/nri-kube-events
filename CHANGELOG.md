@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 ### 🛡️ Security notices
 - Upgrade all Alpine base image packages at build time, picking up openssl 3.5.9-r1 and zlib 1.4-r0 (CVE-2026-4738, CVE-2026-107496, CVE-2026-95691, CVE-2026-95692, CVE-2026-88822, CVE-2026-88823) @sachin-shankar [#634](https://github.com/newrelic/nri-kube-events/pull/634)
 
+## v2.25.1 - 2026-11-30
+
+### ⛓️ Dependencies
+- Updated go module directive to v1.27.4
+
 ## v2.25.0 - 2026-11-16
 
 ### 🚀 Enhancements
