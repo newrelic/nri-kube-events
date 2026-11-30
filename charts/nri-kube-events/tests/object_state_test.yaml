@@ -10,7 +10,7 @@ release:
   name: my-release
   namespace: my-namespace
 tests:
-  - it: configmap renders the objectState block; describe capture stays on and skips covered kinds at run time
+  - it: configmap renders the objectState block; describe capture stays on
     set:
       licenseKey: us-whatever
       cluster: a-cluster
