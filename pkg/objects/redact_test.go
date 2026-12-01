@@ -262,6 +262,28 @@ func TestRedactKeepsSecretVolumeReferences(t *testing.T) {
 	assert.Equal(t, false, spec["automountServiceAccountToken"])
 }
 
+// key and path name a credential only beside name, as in secretKeyRef, or beside each
+// other, as in a volume's items. Alone under a credential-named field they hold its value.
+func TestRedactLoneKeyUnderCredentialField(t *testing.T) {
+	key := []byte("k")
+	value := "sk_live_" + "abc123def456"
+	spec := map[string]any{
+		"auth":     map[string]any{"credentials": map[string]any{"key": value}},
+		"tokenRef": map[string]any{"secretKeyRef": map[string]any{"name": "api", "key": "token"}},
+		"secret":   map[string]any{"items": []any{map[string]any{"key": "tls.crt", "path": "tls.crt"}}},
+		"values":   "auth:\n  credentials:\n    key: " + value + "\n  ref:\n    name: api\n    key: token\n",
+	}
+	out := Redact(map[string]any{"apiVersion": "x/v1", "kind": "X", "metadata": map[string]any{"name": "x"}, "spec": spec}, key)
+	got := out["spec"].(map[string]any)
+	creds := got["auth"].(map[string]any)["credentials"].(map[string]any)
+	assert.Equal(t, expectRedacted(key, value), creds["key"])
+	assert.Equal(t, map[string]any{"name": "api", "key": "token"}, got["tokenRef"].(map[string]any)["secretKeyRef"])
+	assert.Equal(t, map[string]any{"key": "tls.crt", "path": "tls.crt"}, got["secret"].(map[string]any)["items"].([]any)[0])
+	values := got["values"].(string)
+	assert.NotContains(t, values, value)
+	assert.Contains(t, values, "key: token")
+}
+
 func TestRedactCredentialLookingValues(t *testing.T) {
 	key := []byte("k")
 	// The fake credentials are built by concatenation so secret scanners do not flag them.

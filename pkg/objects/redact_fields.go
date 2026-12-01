@@ -64,15 +64,24 @@ var referenceSuffixes = []string{"ref", "refs", "name", "names", "namespace"}
 // referenceLeaves are the field names, inside a credential-named map, whose strings are
 // identifiers of the credential and not its value, as in secretKeyRef: {name, key}.
 var referenceLeaves = map[string]bool{
-	"name": true, "namespace": true, "key": true, "kind": true, "apiVersion": true,
-	"optional": true, "path": true, "mountPath": true, "mode": true, "items": true,
+	"name": true, "namespace": true, "kind": true, "apiVersion": true,
+	"optional": true, "mountPath": true, "mode": true, "items": true,
 }
 
+// pairedReferenceLeaves are identifiers only beside a sibling that names the credential or
+// the file it lands in: key in secretKeyRef {name, key}, key and path in a volume's items
+// {key, path}. Alone, as in credentials: {key: ...}, they hold the credential.
+var pairedReferenceLeaves = map[string]bool{"key": true, "path": true}
+
 // isReference reports whether a field below a credential-named field holds an identifier
-// of the credential, such as name or secretName, and not its value.
-func isReference(field string) bool {
+// of the credential, such as name or secretName, and not its value. has reports whether
+// the map that holds field also holds a sibling.
+func isReference(field string, has func(string) bool) bool {
 	if referenceLeaves[field] {
 		return true
+	}
+	if pairedReferenceLeaves[field] {
+		return has("name") || (has("key") && has("path"))
 	}
 	n := normalizeName(field)
 	for _, s := range referenceSuffixes {
@@ -228,10 +237,19 @@ func redactConfigMapData(cm map[string]any, key []byte) {
 // set below a credential-named field, where every string is redacted except the identifier
 // fields in referenceLeaves.
 func redactTree(field string, v any, key []byte, inCredential bool) any {
+	return redactTreeIn(field, v, key, inCredential, noSiblings)
+}
+
+// noSiblings is the sibling lookup of a value that no map holds.
+func noSiblings(string) bool { return false }
+
+// redactTreeIn is redactTree for the value of field in a map, where has reports whether
+// that map also holds a sibling.
+func redactTreeIn(field string, v any, key []byte, inCredential bool, has func(string) bool) any {
 	cred := inCredential || credentialName(field)
 	switch t := v.(type) {
 	case string:
-		return redactString(field, t, key, inCredential)
+		return redactString(field, t, key, inCredential, has)
 	case map[string]any:
 		redactMap(field, t, key, cred)
 		return t
@@ -250,11 +268,11 @@ func redactTree(field string, v any, key []byte, inCredential bool) any {
 }
 
 // redactString returns the string t, the value of field, with its credentials replaced.
-func redactString(field, t string, key []byte, inCredential bool) string {
+func redactString(field, t string, key []byte, inCredential bool, has func(string) bool) string {
 	if t == "" || markerPattern.MatchString(t) {
 		return t
 	}
-	if credentialName(field) || (inCredential && !isReference(field)) {
+	if credentialName(field) || (inCredential && !isReference(field, has)) {
 		return redactedValue([]byte(t), key)
 	}
 	if text, ok := redactStructuredText(t, key); ok {
@@ -282,8 +300,9 @@ func redactMap(field string, t map[string]any, key []byte, cred bool) {
 		}
 	default:
 		redactNameValue(field, t, key)
+		has := func(k string) bool { _, ok := t[k]; return ok }
 		for k, val := range t {
-			t[k] = redactTree(k, val, key, cred)
+			t[k] = redactTreeIn(k, val, key, cred, has)
 		}
 	}
 }
@@ -559,11 +578,19 @@ func redactYAMLNode(n *yaml.Node, key []byte, inCredential bool) bool {
 	changed := false
 	switch n.Kind {
 	case yaml.MappingNode:
+		has := func(name string) bool {
+			for i := 0; i+1 < len(n.Content); i += 2 {
+				if n.Content[i].Value == name {
+					return true
+				}
+			}
+			return false
+		}
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			k, v := n.Content[i], n.Content[i+1]
 			cred := inCredential || credentialName(k.Value)
 			if v.Kind == yaml.ScalarNode {
-				redact := cred && (!inCredential || !isReference(k.Value))
+				redact := cred && (!inCredential || !isReference(k.Value, has))
 				changed = markYAMLScalar(v, key, redact) || changed
 				continue
 			}
