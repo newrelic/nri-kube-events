@@ -146,6 +146,8 @@ type Watcher struct {
 
 	key []byte
 	cfg Config
+	// watchFailuresBeforeRelist is watchFailuresBeforeRelist; tests lower it.
+	watchFailuresBeforeRelist int
 	// getTimeout bounds the GET of one resend or retry; NewWatcher sets objectGetTimeout.
 	getTimeout time.Duration
 	// finalTimeout bounds sendStoppedHeartbeat; NewWatcher sets finalHeartbeatTimeout.
@@ -191,21 +193,22 @@ const maxRetryPerPass = 500
 // redaction and is never sent.
 func NewWatcher(cfg Config, dyn dynamic.Interface, disc discovery.DiscoveryInterface, store *Store, sink RecordSink, hmacKey []byte) *Watcher {
 	return &Watcher{
-		cfg:          cfg.withDefaults(),
-		dyn:          dyn,
-		disc:         disc,
-		store:        store,
-		sink:         sink,
-		key:          hmacKey,
-		now:          time.Now,
-		getTimeout:   objectGetTimeout,
-		finalTimeout: finalHeartbeatTimeout,
-		rediscover:   make(chan struct{}, 1),
-		listSlots:    make(chan struct{}, listConcurrency),
-		gvrs:         map[schema.GroupVersionResource]*gvrState{},
-		unsynced:     map[string]unsyncedObject{},
-		pending:      map[string]pendingVersion{},
-		warner:       newWarner(),
+		cfg:                       cfg.withDefaults(),
+		dyn:                       dyn,
+		disc:                      disc,
+		store:                     store,
+		sink:                      sink,
+		key:                       hmacKey,
+		now:                       time.Now,
+		getTimeout:                objectGetTimeout,
+		watchFailuresBeforeRelist: watchFailuresBeforeRelist,
+		finalTimeout:              finalHeartbeatTimeout,
+		rediscover:                make(chan struct{}, 1),
+		listSlots:                 make(chan struct{}, listConcurrency),
+		gvrs:                      map[schema.GroupVersionResource]*gvrState{},
+		unsynced:                  map[string]unsyncedObject{},
+		pending:                   map[string]pendingVersion{},
+		warner:                    newWarner(),
 	}
 }
 

@@ -268,3 +268,22 @@ func TestGetByName(t *testing.T) {
 		assert.NotEqual(t, "get", act.GetVerb(), "the chart grants no get")
 	}
 }
+
+// A watch that keeps failing, such as one the API server refuses after RBAC was narrowed,
+// ends in a new list, so the kind's objects are still sent.
+func TestWatchThatKeepsFailingRelists(t *testing.T) {
+	w, dyn, _, _ := newTestWatcher(t, testConfig(), nil, configMap("a", "uid-a", "v1"))
+	w.watchFailuresBeforeRelist = 2
+	var lists, opens atomic.Int32
+	dyn.PrependReactor("list", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
+		lists.Add(1)
+		return false, nil, nil
+	})
+	dyn.PrependWatchReactor("configmaps", func(k8stesting.Action) (bool, watch.Interface, error) {
+		opens.Add(1)
+		return true, nil, apierrors.NewForbidden(cmGVR.GroupResource(), "", fmt.Errorf("watch denied"))
+	})
+	runWatcher(t, w)
+	require.Eventually(t, func() bool { return lists.Load() >= 2 }, 10*time.Second, 10*time.Millisecond, "no relist after the watch kept failing")
+	assert.GreaterOrEqual(t, int(opens.Load()), 2, "the watch is retried before the relist")
+}
