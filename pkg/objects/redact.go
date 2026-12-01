@@ -216,6 +216,19 @@ func plainValue(v any) []byte {
 	return []byte(s)
 }
 
+// objectKey derives the marker key of the object uid from the cluster's key, so a reader of
+// the records cannot tell that two objects hold the same value, such as a Pod env value and
+// a Secret key, while a change of a value still changes its object's hash. An empty key or
+// uid gives key unchanged.
+func objectKey(key []byte, uid string) []byte {
+	if len(key) == 0 || uid == "" {
+		return key
+	}
+	m := hmac.New(sha256.New, key)
+	m.Write([]byte("object-uid\x00" + uid))
+	return m.Sum(nil)
+}
+
 // redactedValue builds the marker for one value. With an empty key, anyone can recompute
 // the HMAC, so a short secret could be found by brute force; the hmac part is then omitted.
 func redactedValue(value, key []byte) string {

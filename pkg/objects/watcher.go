@@ -719,13 +719,16 @@ func queuedSize(recs []Record) int {
 // prepareObject returns obj as the watcher sends it, and its hash: apiVersion and kind
 // filled in where obj lacks them (kind is the kind discovery reports for gvr, and may be
 // empty), then redacted. Every object of core v1 secrets is redacted as a Secret, because
-// a watch object can lack its own kind field. obj itself is never modified.
+// a watch object can lack its own kind field. Its markers are keyed by objectKey, so equal
+// values in two objects get different markers. obj itself is never modified.
 func prepareObject(gvr schema.GroupVersionResource, kind string, obj map[string]any, hmacKey []byte) (redacted map[string]any, hash string) {
 	typed := withTypeMeta(gvr, kind, obj)
+	uid, _, _ := unstructured.NestedString(obj, "metadata", "uid")
+	key := objectKey(hmacKey, uid)
 	if gvr == secretsGVR {
-		redacted = RedactSecret(typed, hmacKey)
+		redacted = RedactSecret(typed, key)
 	} else {
-		redacted = Redact(typed, hmacKey)
+		redacted = Redact(typed, key)
 	}
 	return redacted, Hash(redacted)
 }

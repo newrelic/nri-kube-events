@@ -748,3 +748,16 @@ func TestRedactSecondReviewCases(t *testing.T) {
 		assert.True(t, credentialValue("password=supersecret1"))
 	})
 }
+
+// Equal values in two objects get different markers, and a changed value a changed marker.
+func TestPrepareObjectKeysMarkersPerObject(t *testing.T) {
+	key := []byte("k")
+	a, _ := prepareObject(cmGVR, "ConfigMap", configMap("a", "uid-a", "same").Object, key)
+	b, _ := prepareObject(cmGVR, "ConfigMap", configMap("b", "uid-b", "same").Object, key)
+	a2, _ := prepareObject(cmGVR, "ConfigMap", configMap("a", "uid-a", "other").Object, key)
+	va, vb, va2 := a["data"].(map[string]any)["k"], b["data"].(map[string]any)["k"], a2["data"].(map[string]any)["k"]
+	assert.NotEqual(t, va, vb)
+	assert.NotEqual(t, va, va2)
+	assert.Equal(t, expectRedacted(objectKey(key, "uid-a"), "same"), va)
+	assert.Equal(t, []byte(nil), objectKey(nil, "uid-a"), "no key, no HMAC")
+}
