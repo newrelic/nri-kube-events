@@ -10,6 +10,17 @@ release:
   name: my-release
   namespace: my-namespace
 tests:
+  - it: renders excludeResources into the objectState block
+    set:
+      licenseKey: us-whatever
+      cluster: a-cluster
+      objectState.enabled: true
+      objectState.excludeResources: [leases.coordination.k8s.io, configmaps]
+    template: templates/configmap.yaml
+    asserts:
+      - matchRegex:
+          path: data["config.yaml"]
+          pattern: "excludeResources:\\n    - leases.coordination.k8s.io\\n    - configmaps"
   - it: refuses more than 50 custom attributes with object state
     set:
       licenseKey: us-whatever

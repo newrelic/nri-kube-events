@@ -490,6 +490,22 @@ func TestEventsResourceNotWatched(t *testing.T) {
 	}, found)
 }
 
+func TestExcludedResourcesNotWatched(t *testing.T) {
+	disc := newTestDiscovery(
+		coreList(cmResource(), metav1.APIResource{Name: "pods", Kind: "Pod", Namespaced: true, Verbs: watchVerbs}),
+		&metav1.APIResourceList{GroupVersion: "coordination.k8s.io/v1", APIResources: []metav1.APIResource{
+			{Name: "leases", Kind: "Lease", Namespaced: true, Verbs: watchVerbs},
+		}},
+	)
+	cfg := testConfig()
+	cfg.ExcludeResources = []string{"leases.coordination.k8s.io", "configmaps"}
+	w := watcherOnly(t, cfg, disc)
+
+	found, _, err := w.discover()
+	require.NoError(t, err)
+	assert.Equal(t, map[schema.GroupVersionResource]string{{Version: "v1", Resource: "pods"}: "Pod"}, found)
+}
+
 func TestNewCRDGetsWatchAfterRediscovery(t *testing.T) {
 	disc := newTestDiscovery(coreList(cmResource()), crdList())
 	w, dyn, store, sink := newTestWatcher(t, testConfig(), disc)

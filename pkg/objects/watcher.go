@@ -78,6 +78,10 @@ type Config struct {
 	// MaxResendsPerScan caps the objects one resend scan sends while it drains a backlog.
 	// Zero means no cap.
 	MaxResendsPerScan int
+	// ExcludeResources names resources discovery leaves out, as resource.group, or the
+	// resource alone for the core group: "leases.coordination.k8s.io", "configmaps". A kind
+	// excluded after it was collected is not tombstoned; its last records stay the newest.
+	ExcludeResources []string
 }
 
 func (c Config) withDefaults() Config {
@@ -300,7 +304,8 @@ func (w *Watcher) triggerRediscovery() {
 }
 
 // discover returns every resource with the list and watch verbs, in the version its group
-// prefers, mapped to its kind. Subresources and both events resources are left out. When
+// prefers, mapped to its kind. Subresources, both events resources and Config.ExcludeResources
+// are left out. When
 // some groups fail discovery, it returns the others and names the failed groups.
 func (w *Watcher) discover() (found map[schema.GroupVersionResource]string, failedGroups map[string]struct{}, err error) {
 	disc := w.disc
@@ -331,6 +336,9 @@ func (w *Watcher) discover() (found map[schema.GroupVersionResource]string, fail
 				continue
 			}
 			if r.Name == "events" && (gv.Group == "" || gv.Group == "events.k8s.io") {
+				continue
+			}
+			if slices.Contains(w.cfg.ExcludeResources, schema.GroupResource{Group: gv.Group, Resource: r.Name}.String()) {
 				continue
 			}
 			found[gv.WithResource(r.Name)] = r.Kind

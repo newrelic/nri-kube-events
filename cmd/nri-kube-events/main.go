@@ -346,6 +346,7 @@ func newObjectCarrier(ctx context.Context, oc ObjectStateConfig) (*objectCarrier
 		Namespace:         oc.Namespace,
 		ResendAfter:       oc.resendAfter(),
 		MaxResendsPerScan: maxResendsPerScan(oc.maxRecordsPerSecond()),
+		ExcludeResources:  oc.ExcludeResources,
 		AccountFlag:       flagState,
 	}
 	return c, nil

@@ -185,6 +185,11 @@ objectState:
   # limit, so 3200 is about 7 POSTs a second. The bound exists to keep the startup burst from
   # filling the forwarder's event queue; lower it if the forwarder logs that its queue is full.
   maxRecordsPerSecond: 3200
+  # -- Resources the carrier does not watch, as `resource.group`, or the resource alone for the
+  # core group, such as `leases.coordination.k8s.io` for a kind that changes often and is
+  # resent in full on every change. A resource excluded after it was collected is not
+  # tombstoned: its last records stay the newest.
+  excludeResources: []
 
 # -- Sets pod's priorityClassName. Can be configured also with `global.priorityClassName`
 priorityClassName: ""

@@ -48,6 +48,9 @@ type ObjectStateConfig struct {
 	AgentEndpoint string `yaml:"agentEndpoint"`
 	// Proxy is the proxy URL for the command API poll. Empty means no proxy.
 	Proxy string `yaml:"proxy"`
+	// ExcludeResources names resources the carrier does not watch, as resource.group, or
+	// the resource alone for the core group.
+	ExcludeResources []string `yaml:"excludeResources"`
 	// MaxRecordsPerSecond 0 means 3200.
 	MaxRecordsPerSecond float64 `yaml:"maxRecordsPerSecond"`
 	Enabled             bool    `yaml:"enabled"`
