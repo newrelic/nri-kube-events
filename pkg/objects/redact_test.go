@@ -658,6 +658,28 @@ func TestRedactSecondReviewCases(t *testing.T) {
 		assert.NotContains(t, got, secretValue)
 		assert.Contains(t, got, `"user":"app"`)
 	})
+	t.Run("every document of a YAML stream", func(t *testing.T) {
+		text := func(out map[string]any) string { return spec(out)["manifest"].(string) }
+		obj := func(manifest string) map[string]any {
+			return map[string]any{"apiVersion": "fleet.cattle.io/v1alpha1", "kind": "Bundle", "metadata": map[string]any{"name": "b"},
+				"spec": map[string]any{"manifest": manifest}}
+		}
+		// The first document needs no redaction; the Secret after it does.
+		clean := "replicas: 3\nimage: nginx:1.27\n---\nkind: Secret\nstringData:\n  anything: hunter2xyz\n"
+		got := text(Redact(obj(clean), key))
+		assert.NotContains(t, got, secretValue)
+		assert.Contains(t, got, marked)
+		assert.Contains(t, got, "nginx:1.27")
+		// The first document changes; every later document is still written back.
+		changed := "data:\n  a: hunter2xyz\n---\nreplicas: 3\n---\ndata:\n  b: hunter2xyz\n"
+		got = text(Redact(obj(changed), key))
+		assert.NotContains(t, got, secretValue)
+		assert.Equal(t, 2, strings.Count(got, "---"), "all three documents kept: %q", got)
+		assert.Contains(t, got, "replicas: 3")
+		// A later document that does not decode is replaced whole.
+		broken := "replicas: 3\nimage: nginx\n---\ndata: [unclosed\n  b: hunter2xyz\n"
+		assert.Equal(t, expectRedacted(key, broken), text(Redact(obj(broken), key)))
+	})
 	t.Run("known limit: a letters-only single-line value", func(t *testing.T) {
 		assert.False(t, credentialValue("retrying because password=supersecret was refused"),
 			"kept, so prose with a credential word stays; a value with a digit or symbol is caught")

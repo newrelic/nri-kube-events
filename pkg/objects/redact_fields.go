@@ -457,9 +457,11 @@ func isYAMLManifest(s string) bool {
 // redactStructuredText redacts s when it is a multi-line YAML mapping or a JSON object, such
 // as an Argo CD Application's Helm values or an annotation copy of a ConfigMap's data: the
 // value of every key whose name looks like a credential, and every scalar that looks like
-// one, is replaced with a marker, and the text is written back. It reports false when s is
-// neither, and the caller then judges s as a plain string. A JSON object is written back as
-// compact JSON; YAML is written back as YAML, comments kept.
+// one, is replaced with a marker, and the text is written back. Every document of a YAML
+// stream is redacted, so a Secret after a --- is not sent as it is; a stream whose later
+// document does not decode is replaced whole. It reports false when s is neither, and the
+// caller then judges s as a plain string. A JSON object is written back as compact JSON;
+// YAML is written back as YAML, comments kept.
 func redactStructuredText(s string, key []byte) (string, bool) {
 	trimmed := strings.TrimSpace(s)
 	if strings.HasPrefix(trimmed, "{") {
@@ -483,11 +485,62 @@ func redactStructuredText(s string, key []byte) (string, bool) {
 	if !strings.Contains(trimmed, "\n") || !strings.Contains(trimmed, ":") {
 		return "", false
 	}
-	var doc yaml.Node
-	if yaml.Unmarshal([]byte(s), &doc) != nil || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+	docs, err := decodeYAMLDocuments(s)
+	if len(docs) == 0 || docs[0].Content[0].Kind != yaml.MappingNode {
 		return "", false
 	}
-	top := doc.Content[0]
+	if err != nil {
+		// A later document does not decode, so its values cannot be judged.
+		return redactedValue([]byte(s), key), true
+	}
+	changed := false
+	for _, doc := range docs {
+		changed = redactYAMLDocument(doc.Content[0], key) || changed
+	}
+	if !changed {
+		return s, true
+	}
+	var b strings.Builder
+	enc := yaml.NewEncoder(&b)
+	enc.SetIndent(4)
+	for _, doc := range docs {
+		if err := enc.Encode(doc); err != nil {
+			return redactedValue([]byte(s), key), true
+		}
+	}
+	if err := enc.Close(); err != nil {
+		return redactedValue([]byte(s), key), true
+	}
+	return b.String(), true
+}
+
+// decodeYAMLDocuments decodes every document of the YAML stream s, such as a manifest of a
+// ConfigMap and a Secret separated by ---. Empty documents are left out.
+func decodeYAMLDocuments(s string) ([]*yaml.Node, error) {
+	dec := yaml.NewDecoder(strings.NewReader(s))
+	var docs []*yaml.Node
+	for {
+		var doc yaml.Node
+		if err := dec.Decode(&doc); err != nil {
+			if errors.Is(err, io.EOF) {
+				return docs, nil
+			}
+			return docs, err
+		}
+		if len(doc.Content) > 0 {
+			docs = append(docs, &doc)
+		}
+	}
+}
+
+// redactYAMLDocument redacts the top-level mapping of one YAML document: every value under
+// a data, binaryData or stringData key, and below any other key what the tree rules redact.
+// A document that is not a mapping, such as a list or a scalar, gets the tree rules too. It
+// reports whether it replaced any value.
+func redactYAMLDocument(top *yaml.Node, key []byte) bool {
+	if top.Kind != yaml.MappingNode {
+		return redactYAMLNode(top, key, false)
+	}
 	changed := false
 	for i := 0; i+1 < len(top.Content); i += 2 {
 		k, v := top.Content[i], top.Content[i+1]
@@ -497,14 +550,7 @@ func redactStructuredText(s string, key []byte) (string, bool) {
 			changed = redactYAMLNode(&yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{k, v}}, key, false) || changed
 		}
 	}
-	if !changed {
-		return s, true
-	}
-	out, err := yaml.Marshal(&doc)
-	if err != nil {
-		return redactedValue([]byte(s), key), true
-	}
-	return string(out), true
+	return changed
 }
 
 // redactYAMLNode replaces, below n, the scalar values that the tree rules would redact, and
