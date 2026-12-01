@@ -354,7 +354,14 @@ func redactMap(field string, t map[string]any, key []byte, cred bool) {
 	default:
 		redactNameValue(field, t, key)
 		paired := referencePair(field, func(k string) bool { _, ok := t[k]; return ok })
+		kind, _ := t["kind"].(string)
+		_, typed := t["apiVersion"]
+		dataObject := typed && dataKinds[kind]
 		for k, val := range t {
+			if dataObject && dataFields[k] {
+				t[k] = redactAllStrings(val, key)
+				continue
+			}
 			t[k] = redactTreeIn(k, val, key, cred, paired)
 		}
 	}
@@ -659,8 +666,13 @@ func redactYAMLNode(n *yaml.Node, field string, key []byte, inCredential bool) b
 	switch n.Kind {
 	case yaml.MappingNode:
 		paired := referencePair(field, func(name string) bool { return yamlMappingHas(n, name) })
+		dataObject := yamlMappingHas(n, "apiVersion") && dataKinds[yamlMappingValue(n, "kind")]
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			k, v := n.Content[i], n.Content[i+1]
+			if dataObject && dataFields[k.Value] {
+				changed = markAllYAML(v, key) || changed
+				continue
+			}
 			cred := inCredential || credentialName(k.Value)
 			redact := cred && (!inCredential || !isReference(k.Value, paired))
 			changed = redactYAMLValue(v, k.Value, key, cred, redact) || changed
@@ -684,6 +696,16 @@ func yamlMappingHas(n *yaml.Node, name string) bool {
 	return false
 }
 
+// yamlMappingValue returns the scalar value of the key name in the mapping n, or "".
+func yamlMappingValue(n *yaml.Node, name string) string {
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if n.Content[i].Value == name && n.Content[i+1].Kind == yaml.ScalarNode {
+			return n.Content[i+1].Value
+		}
+	}
+	return ""
+}
+
 // markYAMLScalar replaces the scalar n with a marker when redact is set or its value looks
 // like a credential, and reports whether it did.
 func markYAMLScalar(n *yaml.Node, key []byte, redact bool) bool {
@@ -697,6 +719,10 @@ func markYAMLScalar(n *yaml.Node, key []byte, redact bool) bool {
 // dataFields are the top-level keys of a text copy of a ConfigMap or Secret whose values
 // are all redacted, as the object's own data is.
 var dataFields = map[string]bool{"data": true, "binaryData": true, "stringData": true}
+
+// dataKinds are the kinds whose dataFields are all redacted wherever an object of the kind
+// is embedded, such as a Secret in the items of a List or in a CRD's list of resources.
+var dataKinds = map[string]bool{"Secret": true, "ConfigMap": true}
 
 // redactAllStrings replaces every string below v with a marker.
 func redactAllStrings(v any, key []byte) any {

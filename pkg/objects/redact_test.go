@@ -824,4 +824,17 @@ func TestRedactThirdReviewCases(t *testing.T) {
 		kept := "foo: &p plain\nbar: *p\n"
 		assert.Equal(t, kept, manifest(kept), "an alias under another name is left alone")
 	})
+	t.Run("Secret and ConfigMap data below the top level", func(t *testing.T) {
+		encoded := "aHVudGVyMnh5eg=="
+		yamlList := "apiVersion: v1\nkind: List\nitems:\n  - apiVersion: v1\n    kind: Secret\n    data:\n      tls.key: " + encoded + "\n  - apiVersion: v1\n    kind: Service\n    data:\n      kept: plainvalue\n"
+		got := manifest(yamlList)
+		assert.NotContains(t, got, encoded)
+		assert.Contains(t, got, "kept: plainvalue", "data of another kind is judged by the tree rules")
+		jsonList := `{"apiVersion":"v1","kind":"List","items":[{"apiVersion":"v1","kind":"Secret","data":{"tls.key":"` + encoded + `"}}]}`
+		assert.NotContains(t, manifest(jsonList), encoded)
+		embedded := Redact(map[string]any{"apiVersion": "x/v1", "kind": "X", "metadata": map[string]any{"name": "x"},
+			"spec": map[string]any{"resources": []any{map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "data": map[string]any{"a": "plainvalue"}}}}}, key)
+		res := spec(embedded)["resources"].([]any)[0].(map[string]any)
+		assert.Equal(t, expectRedacted(key, "plainvalue"), res["data"].(map[string]any)["a"])
+	})
 }
