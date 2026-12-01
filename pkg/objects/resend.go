@@ -178,7 +178,8 @@ func (w *Watcher) resendOne(ctx context.Context, uid string) {
 		return
 	}
 	s := w.kindStore(gvr)
-	if s == nil {
+	if s == nil || s.listing.Load() {
+		// A listing kind sends the object, or the next scan resends it.
 		return
 	}
 	s.mu.Lock()

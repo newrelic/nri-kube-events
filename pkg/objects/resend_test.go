@@ -571,3 +571,33 @@ func TestResendSkipsUnsyncedUIDs(t *testing.T) {
 	require.Equal(t, []string{"deleted:uid-a"}, ops(recs))
 	assert.Equal(t, deleted.Unix(), recs[0].Attributes["timestamp"])
 }
+
+// While a kind lists, which holds its lock, a resend or retry of one of its objects returns
+// at once and leaves the object due or unsynced for the next pass.
+func TestResendAndRetrySkipAListingKind(t *testing.T) {
+	sent := time.Unix(1_700_000_000, 0)
+	now := sent.Add(25 * time.Hour)
+	cm := configMap("a", "uid-a", "v1")
+	w, store, sink := newResendWatcher(t, 24*time.Hour, cm)
+	storeConfigMapA(store, sent)
+	w.now = func() time.Time { return now }
+	s := w.kindStore(cmGVR)
+	require.NotNil(t, s)
+	s.listing.Store(true)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		w.resendOne(context.Background(), "uid-a")
+		w.retryOne(context.Background(), "uid-a", unsyncedObject{entry: Entry{GVR: GVRString(cmGVR), Name: "a", Namespace: "default"}, op: OpUpdated})
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("waited for the listing kind's lock")
+	}
+	assert.Empty(t, sink.objectRecords())
+	assert.Equal(t, []string{"uid-a"}, w.dueForResend(now))
+}

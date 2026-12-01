@@ -93,6 +93,8 @@ func (w *Watcher) listKind(ctx context.Context, gvr schema.GroupVersionResource,
 	}
 	defer func() { <-w.listSlots }()
 
+	s.listing.Store(true)
+	defer s.listing.Store(false)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	limit := int64(listPageSize)

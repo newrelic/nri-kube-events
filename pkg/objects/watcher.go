@@ -569,6 +569,10 @@ func (w *Watcher) retryOne(ctx context.Context, uid string, u unsyncedObject) {
 	gvr, gvrErr := ParseGVR(u.entry.GVR)
 	if gvrErr == nil {
 		if s := w.kindStore(gvr); s != nil {
+			if s.listing.Load() {
+				// The list sends the object, or the next pass retries it.
+				return
+			}
 			s.mu.Lock()
 			defer s.mu.Unlock()
 		}
@@ -1077,6 +1081,10 @@ type objectStore struct {
 	mu sync.Mutex
 	// replaced is set after the kind's first list finished (finishList).
 	replaced bool
+	// listing is set while listKind holds mu for a list, which can take minutes on a large
+	// kind whose sends wait on a full queue. A retry or resend of one of the kind's objects
+	// then skips it for its next pass, instead of holding up the pass for every kind.
+	listing atomic.Bool
 }
 
 func (w *Watcher) newObjectStore(ctx context.Context, gvr schema.GroupVersionResource) *objectStore {
