@@ -79,6 +79,12 @@ func (w *Watcher) runKind(ctx context.Context, gvr schema.GroupVersionResource, 
 // listKind lists gvr in pages and hands each page to s, holding s.mu for the whole list so
 // that a retry or resend of one of the kind's objects cannot interleave with it. It waits
 // for one of listConcurrency slots first. It returns the resource version to watch from.
+//
+// The list is a quorum read (no resourceVersion), not one from the watch cache
+// (resourceVersion "0"): a cached list can hold versions older than the ones sent before a
+// restart, which would then be sent with newer timestamps, and before Kubernetes 1.31 the
+// watch cache ignores Limit and returns the whole kind in one response, the memory the pages
+// bound. From 1.31, consistent lists are served from the watch cache anyway.
 func (w *Watcher) listKind(ctx context.Context, gvr schema.GroupVersionResource, s *objectStore) (string, error) {
 	select {
 	case w.listSlots <- struct{}{}:
