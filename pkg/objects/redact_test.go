@@ -302,6 +302,14 @@ func TestRedactProbedCredentials(t *testing.T) {
 	assert.Equal(t, expectRedacted(key, "Authorization: "+bearer), cmd[2])
 	assert.Equal(t, "https://example.com", cmd[3])
 	assert.Equal(t, "Bearer token expired; retrying", spec["message"])
+
+	// Sticky-session settings under a cookie field hold no credential.
+	sticky := map[string]any{"name": "user", "path": "/", "ttl": "0s"}
+	dr := Redact(map[string]any{"apiVersion": "networking.istio.io/v1", "kind": "DestinationRule", "metadata": map[string]any{"name": "d"},
+		"spec": map[string]any{"consistentHash": map[string]any{"httpCookie": deepCopy(sticky)}}}, key)
+	assert.Equal(t, sticky, dr["spec"].(map[string]any)["consistentHash"].(map[string]any)["httpCookie"])
+	googleKey := "AIza" + "SyA1234567890abcdefghijklmnopqrstu-"
+	assert.True(t, credentialValue("key "+googleKey+" here"), "a key that ends in -")
 }
 
 func TestRedactLoneKeyUnderCredentialField(t *testing.T) {

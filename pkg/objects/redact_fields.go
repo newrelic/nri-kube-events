@@ -56,7 +56,7 @@ import (
 var credentialWords = []string{
 	"password", "passwd", "passphrase", "secret", "token", "credential", "apikey",
 	"privatekey", "accesskey", "secretkey", "clientkey", "sshkey", "tlskey", "cert",
-	"authorization", "bearer", "licensekey", "dsn", "cookie", "signingkey",
+	"authorization", "bearer", "licensekey", "dsn", "signingkey",
 }
 
 // referenceSuffixes end the lowercase, punctuation-free names of fields that refer to a
@@ -144,7 +144,7 @@ var credentialValuePatterns = []*regexp.Regexp{
 	regexp.MustCompile(`\b(gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})`),
 	regexp.MustCompile(`\bxox[abposr]-[A-Za-z0-9-]{10,}`),
 	regexp.MustCompile(`\b[rs]k_live_[A-Za-z0-9]{10,}`),
-	regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{35}\b`),
+	regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{35}`),
 	// Incoming webhook URLs, whose path is the credential.
 	regexp.MustCompile(`hooks\.slack\.com/(services|workflows)/|discord(app)?\.com/api/webhooks/|\.webhook\.office\.com/`),
 }
@@ -565,7 +565,7 @@ func redactStructuredText(s string, key []byte) (string, bool) {
 	}
 	var b strings.Builder
 	enc := yaml.NewEncoder(&b)
-	enc.SetIndent(4)
+	enc.SetIndent(yamlIndent)
 	for _, doc := range docs {
 		if err := enc.Encode(doc); err != nil {
 			return redactedValue([]byte(s), key), true
@@ -576,6 +576,9 @@ func redactStructuredText(s string, key []byte) (string, bool) {
 	}
 	return b.String(), true
 }
+
+// yamlIndent is the indent yaml.Marshal writes, kept for text written back.
+const yamlIndent = 4
 
 // decodeYAMLDocuments decodes every document of the YAML stream s, such as a manifest of a
 // ConfigMap and a Secret separated by ---. Empty documents are left out.
