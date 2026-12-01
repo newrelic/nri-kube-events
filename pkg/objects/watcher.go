@@ -770,8 +770,9 @@ func builtinGroup(group string) bool {
 // metadataAndStatus returns a shallow copy of obj with only apiVersion, kind, metadata and
 // status.
 func metadataAndStatus(obj map[string]any) map[string]any {
-	out := make(map[string]any, 4)
-	for _, k := range []string{"apiVersion", "kind", "metadata", "status"} {
+	keep := []string{"apiVersion", "kind", "metadata", "status"}
+	out := make(map[string]any, len(keep))
+	for _, k := range keep {
 		if v, ok := obj[k]; ok {
 			out[k] = v
 		}

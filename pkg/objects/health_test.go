@@ -109,7 +109,8 @@ func TestNodeProblemDetectorConditions(t *testing.T) {
 		"VMEventScheduled", "FreezeScheduled", "RebootScheduled", "RedeployScheduled",
 		"PreemptScheduled", "TerminateScheduled",
 	}
-	conds := []map[string]any{cond("Ready", "True", "KubeletReady")}
+	conds := make([]map[string]any, 0, 1+len(types))
+	conds = append(conds, cond("Ready", "True", "KubeletReady"))
 	for _, typ := range types {
 		conds = append(conds, cond(typ, "False", "NoProblem"))
 	}
