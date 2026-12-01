@@ -665,7 +665,7 @@ func (w *Watcher) handle(ctx context.Context, gvr schema.GroupVersionResource, o
 	}
 
 	now := w.now()
-	recs, err := BuildRecords(red, gvr, op, w.cfg.ClusterName, now)
+	recs, err := BuildRecords(red, hash, gvr, op, w.cfg.ClusterName, now)
 	if err != nil {
 		return fmt.Errorf("building records for %s %s: %w", gvrString, uid, err)
 	}

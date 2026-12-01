@@ -238,7 +238,7 @@ func assertObjectRecord(t *testing.T, r Record, cluster string, now time.Time) {
 
 func TestBuildRecordsSmallObject(t *testing.T) {
 	obj := smallDeployment()
-	recs, err := BuildRecords(obj, appsDeployments, OpUpdated, "example-cluster-01", testNow)
+	recs, err := buildRecords(obj, appsDeployments, OpUpdated, "example-cluster-01", testNow)
 	require.NoError(t, err)
 	require.Len(t, recs, 1)
 	r := recs[0]
@@ -292,7 +292,7 @@ func TestBuildRecordsBodyIsTheRawObject(t *testing.T) {
 	// Application. The hash ignores them; the body and k8s.generation keep them.
 	obj := argoApp()
 	gvr := schema.GroupVersionResource{Group: "argoproj.io", Version: "v1alpha1", Resource: "applications"}
-	recs, err := BuildRecords(obj, gvr, OpUpdated, "c", testNow)
+	recs, err := buildRecords(obj, gvr, OpUpdated, "c", testNow)
 	require.NoError(t, err)
 	a := recs[0].Attributes
 	text, err := serialize(withoutManagedFields(obj))
@@ -318,7 +318,7 @@ func TestBuildRecordsOptionalAttributes(t *testing.T) {
 		"status": map[string]any{"phase": "Terminating"},
 	}
 	gvr := schema.GroupVersionResource{Version: "v1", Resource: "namespaces"}
-	recs, err := BuildRecords(obj, gvr, OpInitial, "c", testNow)
+	recs, err := buildRecords(obj, gvr, OpInitial, "c", testNow)
 	require.NoError(t, err)
 	require.Len(t, recs, 1)
 	a := recs[0].Attributes
@@ -339,7 +339,7 @@ func TestBuildRecordsOptionalAttributes(t *testing.T) {
 }
 
 func TestBuildRecordsResyncOp(t *testing.T) {
-	recs, err := BuildRecords(smallDeployment(), appsDeployments, OpResync, "c", testNow)
+	recs, err := buildRecords(smallDeployment(), appsDeployments, OpResync, "c", testNow)
 	require.NoError(t, err)
 	require.Len(t, recs, 1)
 	assert.Equal(t, "resync", recs[0].Attributes["k8s.op"])
@@ -353,7 +353,7 @@ func TestBuildRecordsLabelsTruncated(t *testing.T) {
 		labels[fmt.Sprintf("key-%04d", i)] = "value-value"
 	}
 	obj["metadata"].(map[string]any)["labels"] = labels
-	recs, err := BuildRecords(obj, appsDeployments, OpAdded, "c", testNow)
+	recs, err := buildRecords(obj, appsDeployments, OpAdded, "c", testNow)
 	require.NoError(t, err)
 	a := recs[0].Attributes
 	l := a["k8s.labels"].(string)
@@ -366,7 +366,7 @@ func TestBuildRecordsLabelsTruncated(t *testing.T) {
 
 func TestBuildRecordsConditionsUnhealthyTruncated(t *testing.T) {
 	obj := smallDeployment()
-	recs, err := BuildRecords(obj, appsDeployments, OpAdded, "c", testNow)
+	recs, err := buildRecords(obj, appsDeployments, OpAdded, "c", testNow)
 	require.NoError(t, err)
 	_, present := recs[0].Attributes["k8s.conditions.unhealthy.truncated"]
 	assert.False(t, present)
@@ -376,7 +376,7 @@ func TestBuildRecordsConditionsUnhealthyTruncated(t *testing.T) {
 		conds = append(conds, map[string]any{"type": fmt.Sprintf("Check%04d", i), "status": "False", "reason": "SomeLongReasonText"})
 	}
 	obj["status"].(map[string]any)["conditions"] = conds
-	recs, err = BuildRecords(obj, appsDeployments, OpAdded, "c", testNow)
+	recs, err = buildRecords(obj, appsDeployments, OpAdded, "c", testNow)
 	require.NoError(t, err)
 	a := recs[0].Attributes
 	u := a["k8s.conditions.unhealthy"].(string)
@@ -398,7 +398,7 @@ func TestBuildRecordsSpansRecords(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, target, utf8.RuneCountInString(text))
 
-	recs, err := BuildRecords(obj, appsDeployments, OpAdded, "c", testNow)
+	recs, err := buildRecords(obj, appsDeployments, OpAdded, "c", testNow)
 	require.NoError(t, err)
 	require.Len(t, recs, 2)
 	first := countParts(recs[0].Attributes)
@@ -441,7 +441,7 @@ func TestPartBoundaries(t *testing.T) {
 		{"110 multibyte", 110, true}, {"111 multibyte", 111, true},
 	} {
 		obj := configMapForParts(t, tc.parts, tc.multibyte)
-		recs, err := BuildRecords(obj, cmGVR, OpInitial, "c", time.Unix(1, 0))
+		recs, err := buildRecords(obj, cmGVR, OpInitial, "c", time.Unix(1, 0))
 		require.NoError(t, err)
 		assert.Equal(t, tc.parts, recs[0].Attributes["object.parts"], tc.name)
 		for _, r := range recs {
@@ -464,7 +464,7 @@ func TestNoStringAttributeExceedsForwarderLimit(t *testing.T) {
 	obj["metadata"].(map[string]any)["labels"] = labels
 	obj["data"].(map[string]any)["filler"] = multibyteText("é中😀", 30_000)
 
-	recs, err := BuildRecords(obj, cmGVR, OpAdded, "c", testNow)
+	recs, err := buildRecords(obj, cmGVR, OpAdded, "c", testNow)
 	require.NoError(t, err)
 	assert.Equal(t, true, recs[0].Attributes["k8s.labels.truncated"])
 	for i, r := range recs {
@@ -478,7 +478,7 @@ func TestNoStringAttributeExceedsForwarderLimit(t *testing.T) {
 }
 
 func TestRecordTypeAndCategory(t *testing.T) {
-	recs, err := BuildRecords(smallDeployment(), appsDeployments, OpAdded, "c1", testNow)
+	recs, err := buildRecords(smallDeployment(), appsDeployments, OpAdded, "c1", testNow)
 	require.NoError(t, err)
 	for _, r := range recs {
 		assertObjectRecord(t, r, "c1", testNow)
@@ -493,7 +493,7 @@ func TestRecordTypeAndCategory(t *testing.T) {
 }
 
 func TestBuildRecordsOwnerController(t *testing.T) {
-	recs, err := BuildRecords(smallDeployment(), appsDeployments, OpAdded, "c", testNow)
+	recs, err := buildRecords(smallDeployment(), appsDeployments, OpAdded, "c", testNow)
 	require.NoError(t, err)
 	a := recs[0].Attributes
 	assert.Equal(t, "App", a["k8s.owner.kind"])
@@ -504,7 +504,7 @@ func TestBuildRecordsOwnerController(t *testing.T) {
 	obj["metadata"].(map[string]any)["ownerReferences"] = []any{
 		map[string]any{"kind": "Thing", "name": "n", "uid": "o-1", "controller": false},
 	}
-	recs, err = BuildRecords(obj, appsDeployments, OpAdded, "c", testNow)
+	recs, err = buildRecords(obj, appsDeployments, OpAdded, "c", testNow)
 	require.NoError(t, err)
 	for _, k := range []string{"k8s.owner.kind", "k8s.owner.name", "k8s.owner.uid"} {
 		assert.NotContains(t, recs[0].Attributes, k)
@@ -548,7 +548,7 @@ func TestTombstoneUsesObservedTime(t *testing.T) {
 func TestTimestampMsOrdersVersionsWithinOneSecond(t *testing.T) {
 	updated := time.Unix(1700000000, 100_000_000)
 	deleted := updated.Add(400 * time.Millisecond)
-	recs, err := BuildRecords(smallConfigMap(), cmGVR, OpUpdated, "c", updated)
+	recs, err := buildRecords(smallConfigMap(), cmGVR, OpUpdated, "c", updated)
 	require.NoError(t, err)
 	e := Entry{GVR: "/v1/configmaps", Kind: "ConfigMap", Namespace: "shop", Name: "settings"}
 	tomb := Tombstone("uid-cm", e, "c", deleted)
@@ -671,7 +671,7 @@ func TestBuildRecordsEscapeHeavyUnderPostLimit(t *testing.T) {
 	}
 	spec["filler"] = b.String()
 
-	recs, err := BuildRecords(obj, appsDeployments, OpUpdated, "c", testNow)
+	recs, err := buildRecords(obj, appsDeployments, OpUpdated, "c", testNow)
 	require.NoError(t, err)
 	require.Equal(t, 110, recs[0].Attributes["object.parts"])
 	assert.Greater(t, len(recs), 1, "110 escape-heavy parts do not fit one record")
@@ -683,7 +683,7 @@ func TestBuildRecordsMultibyteUnderPostLimit(t *testing.T) {
 	spec := obj["spec"].(map[string]any)
 	fillToParts(t, obj, func(s string) { spec["filler"] = s }, multibyteText("日本語😀🚀漢字", 112*Step), 110)
 
-	recs, err := BuildRecords(obj, appsDeployments, OpUpdated, "c", testNow)
+	recs, err := buildRecords(obj, appsDeployments, OpUpdated, "c", testNow)
 	require.NoError(t, err)
 	require.Equal(t, 110, recs[0].Attributes["object.parts"])
 	assert.Greater(t, len(recs), 1)

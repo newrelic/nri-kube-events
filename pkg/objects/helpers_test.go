@@ -2,6 +2,7 @@ package objects
 
 import (
 	"context"
+	"time"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -70,4 +71,9 @@ func ShardNames() []string {
 		}
 	}
 	return out
+}
+
+// buildRecords is BuildRecords with the hash computed from obj.
+func buildRecords(obj map[string]any, gvr schema.GroupVersionResource, op Op, cluster string, now time.Time) ([]Record, error) {
+	return BuildRecords(obj, Hash(obj), gvr, op, cluster, now)
 }

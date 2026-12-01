@@ -127,9 +127,10 @@ func serialize(obj map[string]any) (string, error) {
 // this version, all with the same timestamp and identity. Each record holds at most
 // PartsPerRecord parts and encodes to at most MaxRecordBytes. The body is obj without
 // metadata.managedFields, which records which client wrote each field and often makes up a
-// third or more of the JSON; every attribute except object.hash comes from obj as it is,
-// and Hash normalizes its own copy. obj is never modified.
-func BuildRecords(obj map[string]any, gvr schema.GroupVersionResource, op Op, cluster string, now time.Time) ([]Record, error) {
+// third or more of the JSON; every attribute comes from obj as it is, except object.hash,
+// which is hash, Hash(obj), passed in so that a caller that already compared it with the
+// stored hash does not normalize and hash obj again. obj is never modified.
+func BuildRecords(obj map[string]any, hash string, gvr schema.GroupVersionResource, op Op, cluster string, now time.Time) ([]Record, error) {
 	text, err := serialize(withoutManagedFields(obj))
 	if err != nil {
 		return nil, fmt.Errorf("serializing object: %w", err)
@@ -186,7 +187,7 @@ func BuildRecords(obj map[string]any, gvr schema.GroupVersionResource, op Op, cl
 	fixed["k8s.stale"] = h.Stale
 	fixed["k8s.unhealthy"] = h.Unhealthy
 
-	fixed["object.hash"] = Hash(obj)
+	fixed["object.hash"] = hash
 	fixed["object.sha256"] = hex.EncodeToString(sum[:])
 	fixed["object.chars"] = utf8.RuneCountInString(text)
 	fixed["object.parts"] = len(parts)

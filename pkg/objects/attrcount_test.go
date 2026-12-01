@@ -141,7 +141,7 @@ func firstEvent(t *testing.T, body []byte) map[string]any {
 }
 
 func TestLargestRecordFitsAfterNormalization(t *testing.T) {
-	recs, err := BuildRecords(largestObject(), cmGVR, OpUpdated, "example-cluster-01", time.Unix(1700000000, 0))
+	recs, err := buildRecords(largestObject(), cmGVR, OpUpdated, "example-cluster-01", time.Unix(1700000000, 0))
 	require.NoError(t, err)
 	a := recs[0].Attributes
 	for _, k := range []string{"k8s.owner.kind", "k8s.owner.name", "k8s.owner.uid", "k8s.labels.truncated",
