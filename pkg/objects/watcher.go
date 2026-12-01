@@ -30,10 +30,16 @@ const (
 	// flushBudgetBytes bounds the hash store bytes one flush tick writes. With
 	// DefaultFlushInterval it caps the writes to etcd at about 1.4 GB a day, whatever the
 	// number of objects; on a 200,000-object store (about 44 MB in 49 shards) every
-	// changed shard is written within about 45 minutes. A shard written late only means
-	// that a restart in between sends again the objects that changed in it, never that a
-	// change is lost: the list after the restart compares every object with the stored
-	// hash. Shutdown flushes everything.
+	// changed shard is written within about 45 minutes. Shutdown flushes everything. A
+	// crash (an OOM kill, a node loss) before a shard is written loses its changes since
+	// the last write:
+	//   - a changed object is sent again after the restart, because the list compares
+	//     every object with the stored hash;
+	//   - an object first sent since the last write, and deleted while the pod was down,
+	//     gets no tombstone: neither the stored hashes nor the list know it. Its last
+	//     record stays the newest until the reader's own expiry, such as resendAfter.
+	// The window is at most the time a changed shard waits, about 45 minutes on a
+	// 200,000-object store and one flush interval on a store under the budget.
 	flushBudgetBytes      = 1_000_000
 	DefaultResendInterval = time.Minute
 
