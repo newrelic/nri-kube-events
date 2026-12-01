@@ -10,8 +10,10 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/watch"
+	"k8s.io/client-go/dynamic"
 )
 
 const (
@@ -187,6 +189,24 @@ func (s *objectStore) consume(ctx context.Context, wi watch.Interface, rv string
 			}
 		}
 	}
+}
+
+// getByName fetches one object by name with a List filtered on metadata.name. The chart
+// grants the carrier list and watch on every resource but not get, because a wildcard get
+// also matches subresources such as nodes/proxy and pods/exec. It returns a NotFound error
+// when no object of that name exists. It is a quorum read, like a GET without a
+// resourceVersion.
+func getByName(ctx context.Context, res dynamic.ResourceInterface, gr schema.GroupResource, name string) (*unstructured.Unstructured, error) {
+	list, err := res.List(ctx, metav1.ListOptions{FieldSelector: fields.OneTermEqualSelector("metadata.name", name).String()})
+	if err != nil {
+		return nil, err
+	}
+	for i := range list.Items {
+		if list.Items[i].GetName() == name {
+			return &list.Items[i], nil
+		}
+	}
+	return nil, apierrors.NewNotFound(gr, name)
 }
 
 // jittered returns d scaled by a random factor between 0.5 and 1.

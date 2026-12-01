@@ -350,7 +350,7 @@ func TestResendGetErrorKeepsObjectDue(t *testing.T) {
 	w, store, sink := newResendWatcher(t, 24*time.Hour, configMap("a", "uid-a", "v1"))
 	storeConfigMapA(store, sent)
 	w.now = func() time.Time { return now }
-	w.dyn.(*dynamicfake.FakeDynamicClient).PrependReactor("get", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
+	w.dyn.(*dynamicfake.FakeDynamicClient).PrependReactor("list", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
 		return true, nil, errors.New("apiserver unavailable")
 	})
 
@@ -477,7 +477,8 @@ func TestHeartbeatReportsCursor(t *testing.T) {
 	assert.Equal(t, fmt.Sprintf("%016x", uidOrder(due[len(due)-1])), w.HeartbeatRecord(time.Now()).Attributes["carrier.resyncCursor"])
 }
 
-// hangingGets is a dynamic client whose GETs return only when their context ends.
+// hangingGets is a dynamic client whose reads of one object (a list by metadata.name)
+// return only when their context ends.
 type hangingGets struct{ dynamic.Interface }
 
 func (h hangingGets) Resource(gvr schema.GroupVersionResource) dynamic.NamespaceableResourceInterface {
@@ -490,7 +491,10 @@ type hangingResource struct {
 
 func (r hangingResource) Namespace(string) dynamic.ResourceInterface { return r }
 
-func (r hangingResource) Get(ctx context.Context, _ string, _ metav1.GetOptions, _ ...string) (*unstructured.Unstructured, error) {
+func (r hangingResource) List(ctx context.Context, opts metav1.ListOptions) (*unstructured.UnstructuredList, error) {
+	if opts.FieldSelector == "" {
+		return r.NamespaceableResourceInterface.List(ctx, opts)
+	}
 	<-ctx.Done()
 	return nil, ctx.Err()
 }

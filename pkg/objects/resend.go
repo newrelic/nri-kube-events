@@ -8,7 +8,6 @@ import (
 
 	log "github.com/sirupsen/logrus"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/dynamic"
 )
 
@@ -17,7 +16,7 @@ import (
 // store, and a first send's LastSent falls in one of resendSpread slots of resendAfter.
 const resendSpread = 1440
 
-// objectGetTimeout bounds the GET of one resend or retry. Both hold the kind's store lock
+// objectGetTimeout bounds the GET (a list by name) of one resend or retry. Both hold the kind's store lock
 // across the GET, so a GET that hangs would stall the kind's watch and every later
 // scan or retry pass.
 const objectGetTimeout = 30 * time.Second
@@ -199,7 +198,7 @@ func (w *Watcher) resendOne(ctx context.Context, uid string) {
 	// A quorum read, not one from the watch cache (resourceVersion "0"): a cached read can
 	// return a version older than one already sent, and this send would then give it a
 	// newer timestamp. The reads are few, at most Config.MaxResendsPerScan or maxRetryPerPass a pass.
-	obj, err := res.Get(getCtx, e.Name, metav1.GetOptions{})
+	obj, err := getByName(getCtx, res, gvr.GroupResource(), e.Name)
 	cancel()
 	// A resend that finds the object gone, or its name taken by a new object, is when the
 	// carrier observes the deletion.

@@ -578,7 +578,7 @@ func (w *Watcher) retryOne(ctx context.Context, uid string, u unsyncedObject) {
 	// A quorum read, not one from the watch cache (resourceVersion "0"): a cached read can
 	// return a version older than one already sent, and this send would then give it a
 	// newer timestamp. The reads are few, at most Config.MaxResendsPerScan or maxRetryPerPass a pass.
-	obj, err := res.Get(getCtx, u.entry.Name, metav1.GetOptions{})
+	obj, err := getByName(getCtx, res, gvr.GroupResource(), u.entry.Name)
 	cancel()
 	if w.afterRetryGet != nil {
 		w.afterRetryGet(uid)

@@ -244,3 +244,27 @@ func TestWatchErrorBacksOff(t *testing.T) {
 	time.Sleep(1500 * time.Millisecond)
 	assert.LessOrEqual(t, int(opens.Load()), 3)
 }
+
+// getByName lists with a metadata.name field selector, the only read the chart grants
+// besides watch, and returns the object of that name, or NotFound.
+func TestGetByName(t *testing.T) {
+	a, b := configMap("a", "uid-a", "v1"), configMap("b", "uid-b", "v1")
+	dyn := newDynamic(a, b)
+	var selectors []string
+	dyn.PrependReactor("list", "configmaps", func(act k8stesting.Action) (bool, runtime.Object, error) {
+		selectors = append(selectors, act.(k8stesting.ListAction).GetListRestrictions().Fields.String())
+		return false, nil, nil
+	})
+	res := dyn.Resource(cmGVR).Namespace(a.GetNamespace())
+
+	got, err := getByName(context.Background(), res, cmGVR.GroupResource(), "b")
+	require.NoError(t, err)
+	assert.Equal(t, "uid-b", string(got.GetUID()))
+
+	_, err = getByName(context.Background(), res, cmGVR.GroupResource(), "gone")
+	assert.True(t, apierrors.IsNotFound(err), "got %v", err)
+	assert.Equal(t, []string{"metadata.name=b", "metadata.name=gone"}, selectors)
+	for _, act := range dyn.Actions() {
+		assert.NotEqual(t, "get", act.GetVerb(), "the chart grants no get")
+	}
+}

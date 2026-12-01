@@ -40,12 +40,12 @@ rules:
   - watch
   - list
 {{- if (.Values.objectState).enabled }}
+{{- /* No get: a wildcard get also matches subresources such as nodes/proxy and pods/exec. The carrier reads one object with a list filtered on metadata.name. */}}
 - apiGroups:
   - "*"
   resources:
   - "*"
   verbs:
-  - get
   - list
   - watch
 {{- end }}

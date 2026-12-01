@@ -164,7 +164,7 @@ objectState:
   # description and as an object record.
 
   # -- Enable object state. The deployment then runs one replica with the `Recreate` strategy and a
-  # 90 s termination grace period, the ClusterRole gets get, list and watch on every resource
+  # 90 s termination grace period, the ClusterRole gets list and watch, but not get (which would also match subresources such as nodes/proxy), on every resource
   # (Secrets included), and a Role grants ConfigMap and Secret writes in the release namespace.
   # With `rbac.create=false` the chart renders none of that RBAC, and you grant it yourself.
   # This value only installs the carrier. Collection is switched at run time by the account flag
@@ -175,7 +175,7 @@ objectState:
   # and at most once every 5 minutes; a pod that starts with the flag on starts at the first
   # poll.
   # This value cannot be a runtime flag, because what it installs cannot change at run time: the
-  # cluster-wide get, list and watch on every resource, Secrets included, and the one-replica
+  # cluster-wide list and watch on every resource, Secrets included, and the one-replica
   # `Recreate` strategy. A flag cannot grant or revoke RBAC or change the deployment strategy.
   enabled: false
   # -- Resend an unchanged object after this long. `"0"` turns the resend off.
