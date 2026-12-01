@@ -102,8 +102,8 @@ scrapers:
 # -- Object state: watch every kind that can be listed and watched, except Events, and send each object's state as an `InfrastructureEvent`
 # through the forwarder sidecar, so `sinks.newRelicInfra` must stay enabled. Each custom attribute
 # set through `customAttributes` or `global.customAttributes` uses one of the 254 attributes NRDB
-# keeps per event on every object record, and the largest record already uses about 150. Keep
-# custom attributes under about 50, and never name one `clusterName`.
+# keeps per event on every object record, and the largest record already uses about 150. With
+# object state enabled the chart refuses more than 50 custom attributes, or one named `clusterName`.
 # @default -- See `values.yaml`
 objectState:
   # Cost per 1,000 objects in the cluster. These are estimates from the code, not measurements;

@@ -10,6 +10,37 @@ release:
   name: my-release
   namespace: my-namespace
 tests:
+  - it: refuses more than 50 custom attributes with object state
+    set:
+      licenseKey: us-whatever
+      cluster: a-cluster
+      objectState.enabled: true
+      customAttributes: {a00: x, a01: x, a02: x, a03: x, a04: x, a05: x, a06: x, a07: x, a08: x, a09: x, a10: x, a11: x, a12: x, a13: x, a14: x, a15: x, a16: x, a17: x, a18: x, a19: x, a20: x, a21: x, a22: x, a23: x, a24: x, a25: x, a26: x, a27: x, a28: x, a29: x}
+      global.customAttributes: {b00: x, b01: x, b02: x, b03: x, b04: x, b05: x, b06: x, b07: x, b08: x, b09: x, b10: x, b11: x, b12: x, b13: x, b14: x, b15: x, b16: x, b17: x, b18: x, b19: x, b20: x}
+    template: templates/deployment.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: "at most 50 customAttributes and global.customAttributes together, got 51"
+  - it: allows 50 custom attributes with object state
+    set:
+      licenseKey: us-whatever
+      cluster: a-cluster
+      objectState.enabled: true
+      customAttributes: {a00: x, a01: x, a02: x, a03: x, a04: x, a05: x, a06: x, a07: x, a08: x, a09: x, a10: x, a11: x, a12: x, a13: x, a14: x, a15: x, a16: x, a17: x, a18: x, a19: x, a20: x, a21: x, a22: x, a23: x, a24: x, a25: x, a26: x, a27: x, a28: x, a29: x}
+      global.customAttributes: {b00: x, b01: x, b02: x, b03: x, b04: x, b05: x, b06: x, b07: x, b08: x, b09: x, b10: x, b11: x, b12: x, b13: x, b14: x, b15: x, b16: x, b17: x, b18: x, b19: x}
+    template: templates/deployment.yaml
+    asserts:
+      - notFailedTemplate: {}
+  - it: refuses a clusterName custom attribute with object state
+    set:
+      licenseKey: us-whatever
+      cluster: a-cluster
+      objectState.enabled: true
+      customAttributes: {clusterName: other}
+    template: templates/deployment.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: "must not be named clusterName"
   - it: configmap renders the objectState block; describe capture stays on
     set:
       licenseKey: us-whatever

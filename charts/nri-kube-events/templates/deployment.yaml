@@ -1,3 +1,13 @@
+{{- if (.Values.objectState).enabled }}
+{{- /* NRDB keeps 254 attributes per event, and the largest object record already uses about 150. The forwarder adds every custom attribute to each record, and a clusterName one would replace the carrier's. */}}
+{{- $custom := include "newrelic.common.customAttributes" . | fromYaml }}
+{{- if gt (len $custom) 50 }}
+{{- fail (printf "objectState.enabled: at most 50 customAttributes and global.customAttributes together, got %d; each one takes an attribute of every object record" (len $custom)) }}
+{{- end }}
+{{- if hasKey $custom "clusterName" }}
+{{- fail "objectState.enabled: a custom attribute must not be named clusterName" }}
+{{- end }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
