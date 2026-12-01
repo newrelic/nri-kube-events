@@ -65,7 +65,9 @@ const (
 // pointer, then deletes the older generations. A crash at any step leaves the pointer on a
 // complete generation, and Load merges any newer one.
 type Store struct {
-	client kubernetes.Interface
+	// historyStart is the pointer's history-start annotation, set by Load.
+	historyStart time.Time
+	client       kubernetes.Interface
 
 	// mu guards every field but client, namespace and flushMu. The fields are ordered to
 	// keep pointer data first.
@@ -75,26 +77,30 @@ type Store struct {
 	dirty map[int]time.Time
 	// reshardLeft: see reshardGen. It maps each shard to when it first needed writing.
 	reshardLeft map[int]time.Time
-	// historyStart is the pointer's history-start annotation, set by Load.
-	historyStart time.Time
-	namespace    string
-
-	// flushMu serializes Load and Flush.
-	flushMu sync.Mutex
-	mu      sync.Mutex
-	shards  int
+	namespace   string
+	// members holds, per shard of indexShards shards, the encoded size of each of its uids,
+	// and shardSize the sum, so a flush sizes the shards without encoding the store and
+	// encodes only the shards it writes. Put and Delete keep them current; ensureIndex
+	// rebuilds them after the shard count changes.
+	shardSize []int
+	members   []map[string]int
 	// gen is the generation the pointer names; hasPointer reports whether the pointer
 	// ConfigMap exists. maxGen is the highest generation seen on the cluster or attempted
 	// by a reshard, so every reshard, retries included, writes a number never used before,
 	// in the slot the pointer does not name.
-	gen, maxGen int
+	maxGen, gen int
+	shards      int
 	// reshardGen is the generation a reshard in progress writes, 0 when none is; it has
 	// reshardShards shards, and reshardLeft holds those not written yet. A shard that
 	// changes after it was written goes to dirty, and is written in place once the pointer
 	// has moved. The pointer moves to it once reshardLeft is empty.
 	reshardGen    int
 	reshardShards int
-	hasPointer    bool
+	indexShards   int
+	mu            sync.Mutex
+	// flushMu serializes Load and Flush.
+	flushMu    sync.Mutex
+	hasPointer bool
 	// rewrite is set when the entries must be written into a new generation: after a
 	// change of shard count, or a Load that could not trust the layout.
 	rewrite bool
@@ -104,13 +110,6 @@ type Store struct {
 	verifyPointer bool
 	// overCapacity is set while the store needs more than MaxShards shards.
 	overCapacity bool
-	// members holds, per shard of indexShards shards, the encoded size of each of its uids,
-	// and shardSize the sum, so a flush sizes the shards without encoding the store and
-	// encodes only the shards it writes. Put and Delete keep them current; ensureIndex
-	// rebuilds them after the shard count changes.
-	members     []map[string]int
-	shardSize   []int
-	indexShards int
 }
 
 // NewStore returns an empty store with one shard. Call Load to read the stored entries.

@@ -30,10 +30,10 @@ const (
 	// tried again; the wait doubles after each failure in a row.
 	listRetryInitial = time.Second
 	listRetryMax     = 2 * time.Minute
-	// watchTimeoutMin is the shortest server-side timeout of one watch request. Each
+	// shortestWatchTimeout is the shortest server-side timeout of one watch request. Each
 	// request picks a timeout between it and twice it, so watches of all kinds do not
 	// expire together.
-	watchTimeoutMin = 5 * time.Minute
+	shortestWatchTimeout = 5 * time.Minute
 	// shortWatch is how soon after it opened a watch that ends without an event counts as
 	// failed, and is retried with backoff.
 	shortWatch = 10 * time.Second
@@ -151,7 +151,7 @@ func (w *Watcher) watchKind(ctx context.Context, gvr schema.GroupVersionResource
 		return false
 	}
 	for ctx.Err() == nil {
-		timeout := int64((watchTimeoutMin + time.Duration(rand.Int64N(int64(watchTimeoutMin)))) / time.Second) //nolint:gosec // jitter, not security
+		timeout := int64((shortestWatchTimeout + time.Duration(rand.Int64N(int64(shortestWatchTimeout)))) / time.Second) //nolint:gosec // jitter, not security
 		wi, err := w.dyn.Resource(gvr).Watch(ctx, metav1.ListOptions{
 			ResourceVersion:     rv,
 			AllowWatchBookmarks: true,

@@ -71,7 +71,11 @@ type Config struct {
 	// carrier.accountFlag. Nil reports unknown.
 	AccountFlag func() string
 
-	ClusterName, Namespace                                              string
+	ClusterName, Namespace string
+	// ExcludeResources names resources discovery leaves out, as resource.group, or the
+	// resource alone for the core group: "leases.coordination.k8s.io", "configmaps". A kind
+	// excluded after it was collected is not tombstoned; its last records stay the newest.
+	ExcludeResources                                                    []string
 	DiscoveryInterval, HeartbeatInterval, FlushInterval, ResendInterval time.Duration
 	// ResendAfter is the age of the last send after which an unchanged object is sent
 	// again. Zero turns the resend off; it takes no default.
@@ -79,10 +83,6 @@ type Config struct {
 	// MaxResendsPerScan caps the objects one resend scan sends while it drains a backlog.
 	// Zero means no cap.
 	MaxResendsPerScan int
-	// ExcludeResources names resources discovery leaves out, as resource.group, or the
-	// resource alone for the core group: "leases.coordination.k8s.io", "configmaps". A kind
-	// excluded after it was collected is not tombstoned; its last records stay the newest.
-	ExcludeResources []string
 	// OmitCustomResourceSpecs sends, for a resource outside the built-in API groups (see
 	// builtinGroup), only apiVersion, kind, metadata and status, without the annotations
 	// that copy the object (see metadataAndStatus): redaction outside Secrets
