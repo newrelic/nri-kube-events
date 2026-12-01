@@ -191,7 +191,8 @@ objectState:
   # tombstoned: its last records stay the newest.
   excludeResources: []
   # -- Send custom resources (API groups other than the core group, groups without a dot, and
-  # `*.k8s.io`) with only `apiVersion`, `kind`, `metadata` and `status`. Redaction outside
+  # `*.k8s.io`) with only `apiVersion`, `kind`, `metadata` and `status`, leaving out the
+  # annotations that copy the object, such as `last-applied-configuration`. Redaction outside
   # Secrets is a heuristic that defaults to keeping a value, and a custom resource's spec can
   # hold anything; turn this on where that is not acceptable. A spec change still sends a
   # record, because the hash covers the whole object.

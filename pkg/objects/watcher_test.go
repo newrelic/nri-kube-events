@@ -1662,3 +1662,31 @@ func TestOmitCustomResourceSpecs(t *testing.T) {
 		assert.Equal(t, builtin, builtinGroup(group), group)
 	}
 }
+
+// In omit mode the annotations that hold a copy of the object, spec included, are dropped
+// too; the others are kept, and the object passed in is not modified.
+func TestOmitCustomResourceSpecsDropsObjectCopies(t *testing.T) {
+	cfg := testConfig()
+	cfg.OmitCustomResourceSpecs = true
+	w, _, _, sink := newTestWatcher(t, cfg, nil)
+	wd := widget("w", "uid-w")
+	copyOf := `{"apiVersion":"example.com/v1","kind":"Widget","spec":{"size":7}}`
+	ann := map[string]any{
+		lastAppliedAnnotation:   copyOf,
+		"kapp.k14s.io/original": copyOf,
+		"example.com/team":      "storage",
+		"example.com/config":    `{"size":7}`,
+	}
+	wd.Object["metadata"].(map[string]any)["annotations"] = ann
+	require.NoError(t, w.HandleObject(context.Background(), widgetGVR, OpInitial, wd.Object))
+	body := sink.objectRecords()[0].Attributes["object.p000"].(string)
+	assert.NotContains(t, body, "last-applied-configuration")
+	assert.NotContains(t, body, "kapp.k14s.io/original")
+	assert.Contains(t, body, "storage")
+	assert.Contains(t, body, "example.com/config", "an annotation that is not an object copy is kept")
+	assert.Len(t, ann, 4, "the caller's annotations are not modified")
+
+	typed := map[string]any{"metadata": map[string]any{"annotations": map[string]string{lastAppliedAnnotation: copyOf, "example.com/team": "storage"}}}
+	got := metadataAndStatus(typed)["metadata"].(map[string]any)["annotations"]
+	assert.Equal(t, map[string]string{"example.com/team": "storage"}, got)
+}

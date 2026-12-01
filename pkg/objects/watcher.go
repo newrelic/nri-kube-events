@@ -2,6 +2,7 @@ package objects
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -83,7 +84,8 @@ type Config struct {
 	// excluded after it was collected is not tombstoned; its last records stay the newest.
 	ExcludeResources []string
 	// OmitCustomResourceSpecs sends, for a resource outside the built-in API groups (see
-	// builtinGroup), only apiVersion, kind, metadata and status: redaction outside Secrets
+	// builtinGroup), only apiVersion, kind, metadata and status, without the annotations
+	// that copy the object (see metadataAndStatus): redaction outside Secrets
 	// is a heuristic, and a custom resource's spec can hold anything. The hash still covers
 	// the whole redacted object, so a spec change still sends a record.
 	OmitCustomResourceSpecs bool
@@ -768,7 +770,8 @@ func builtinGroup(group string) bool {
 }
 
 // metadataAndStatus returns a shallow copy of obj with only apiVersion, kind, metadata and
-// status.
+// status. The annotations that hold a copy of the object, such as last-applied-configuration
+// or kapp.k14s.io/original, are left out too, since they carry the spec.
 func metadataAndStatus(obj map[string]any) map[string]any {
 	keep := []string{"apiVersion", "kind", "metadata", "status"}
 	out := make(map[string]any, len(keep))
@@ -777,7 +780,49 @@ func metadataAndStatus(obj map[string]any) map[string]any {
 			out[k] = v
 		}
 	}
+	if meta, ok := out["metadata"].(map[string]any); ok {
+		out["metadata"] = withoutObjectCopies(meta)
+	}
 	return out
+}
+
+// withoutObjectCopies returns meta, or a copy of it without the annotations whose value is
+// a JSON object with apiVersion and kind. meta is never modified.
+func withoutObjectCopies(meta map[string]any) map[string]any {
+	var kept any
+	switch ann := meta["annotations"].(type) {
+	case map[string]any:
+		c := maps.Clone(ann)
+		maps.DeleteFunc(c, func(_ string, v any) bool { s, ok := v.(string); return ok && isObjectCopy(s) })
+		if len(c) == len(ann) {
+			return meta
+		}
+		kept = c
+	case map[string]string:
+		c := maps.Clone(ann)
+		maps.DeleteFunc(c, func(_, v string) bool { return isObjectCopy(v) })
+		if len(c) == len(ann) {
+			return meta
+		}
+		kept = c
+	default:
+		return meta
+	}
+	out := maps.Clone(meta)
+	out["annotations"] = kept
+	return out
+}
+
+// isObjectCopy reports whether s is a JSON Kubernetes object, as kubectl and kapp store in
+// annotations.
+func isObjectCopy(s string) bool {
+	var m map[string]any
+	if json.Unmarshal([]byte(s), &m) != nil {
+		return false
+	}
+	_, typed := m["apiVersion"]
+	_, kinded := m["kind"]
+	return typed && kinded
 }
 
 // withTypeMeta returns obj with apiVersion set from gvr and kind set from discoveredKind
