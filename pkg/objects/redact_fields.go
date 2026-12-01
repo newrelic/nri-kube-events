@@ -621,12 +621,8 @@ func isYAMLCollection(doc *yaml.Node) bool {
 // A document that is not a mapping, such as a list or a scalar, gets the tree rules too. It
 // reports whether it replaced any value.
 func redactYAMLDocument(top *yaml.Node, key []byte) bool {
-	switch top.Kind {
-	case yaml.ScalarNode:
-		return markYAMLScalar(top, key, false)
-	case yaml.MappingNode:
-	default:
-		return redactYAMLNode(top, "", key, false)
+	if top.Kind != yaml.MappingNode {
+		return redactYAMLValue(top, "", key, false, false)
 	}
 	changed := false
 	for i := 0; i+1 < len(top.Content); i += 2 {
@@ -640,6 +636,21 @@ func redactYAMLDocument(top *yaml.Node, key []byte) bool {
 	return changed
 }
 
+// redactYAMLValue redacts v, the value of field: a scalar or the value an alias repeats is
+// replaced when redact is set, and a scalar also when it looks like a credential; below a
+// mapping or a sequence, the tree rules apply. inCredential is set below a credential-named
+// key. It reports whether it replaced any value.
+func redactYAMLValue(v *yaml.Node, field string, key []byte, inCredential, redact bool) bool {
+	switch v.Kind {
+	case yaml.ScalarNode:
+		return markYAMLScalar(v, key, redact)
+	case yaml.AliasNode:
+		return redact && markAllYAML(v, key)
+	case yaml.MappingNode, yaml.SequenceNode, yaml.DocumentNode:
+	}
+	return redactYAMLNode(v, field, key, inCredential)
+}
+
 // redactYAMLNode replaces, below n, the scalar values that the tree rules would redact, and
 // reports whether it replaced any. field is the key n is the value of, and inCredential is
 // set below a credential-named key.
@@ -651,20 +662,12 @@ func redactYAMLNode(n *yaml.Node, field string, key []byte, inCredential bool) b
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			k, v := n.Content[i], n.Content[i+1]
 			cred := inCredential || credentialName(k.Value)
-			if v.Kind == yaml.ScalarNode {
-				redact := cred && (!inCredential || !isReference(k.Value, paired))
-				changed = markYAMLScalar(v, key, redact) || changed
-				continue
-			}
-			changed = redactYAMLNode(v, k.Value, key, cred) || changed
+			redact := cred && (!inCredential || !isReference(k.Value, paired))
+			changed = redactYAMLValue(v, k.Value, key, cred, redact) || changed
 		}
 	case yaml.SequenceNode:
 		for _, c := range n.Content {
-			if c.Kind == yaml.ScalarNode {
-				changed = markYAMLScalar(c, key, inCredential) || changed
-				continue
-			}
-			changed = redactYAMLNode(c, field, key, inCredential) || changed
+			changed = redactYAMLValue(c, field, key, inCredential, inCredential) || changed
 		}
 	case yaml.DocumentNode, yaml.AliasNode, yaml.ScalarNode:
 	}
@@ -715,10 +718,16 @@ func redactAllStrings(v any, key []byte) any {
 	return v
 }
 
-// markAllYAML replaces every scalar below n with a marker, and reports whether it did.
+// markAllYAML replaces every scalar below n with a marker, and reports whether it did. An
+// alias is followed to the value it repeats, such as the value of foo in foo: &p hunter2
+// and password: *p, so that value is redacted at its anchor and every use of it.
 func markAllYAML(n *yaml.Node, key []byte) bool {
-	if n.Kind == yaml.ScalarNode {
+	switch n.Kind {
+	case yaml.ScalarNode:
 		return markYAMLScalar(n, key, true)
+	case yaml.AliasNode:
+		return n.Alias != nil && markAllYAML(n.Alias, key)
+	case yaml.DocumentNode, yaml.SequenceNode, yaml.MappingNode:
 	}
 	changed := false
 	for _, c := range n.Content {

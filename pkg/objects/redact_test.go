@@ -813,4 +813,15 @@ func TestRedactThirdReviewCases(t *testing.T) {
 		assert.NotContains(t, got["values"], secretValue)
 		assert.Contains(t, got["values"], "key: token")
 	})
+	t.Run("YAML aliases under a credential name", func(t *testing.T) {
+		for _, text := range []string{
+			"foo: &p " + secretValue + "\npassword: *p\n",
+			"foo: &p " + secretValue + "\ntokens:\n  - *p\n",
+			"base: &b\n  user: " + secretValue + "\nauth:\n  creds: *b\n",
+		} {
+			assert.NotContains(t, manifest(text), secretValue, text)
+		}
+		kept := "foo: &p plain\nbar: *p\n"
+		assert.Equal(t, kept, manifest(kept), "an alias under another name is left alone")
+	})
 }
