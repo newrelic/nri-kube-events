@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"time"
 
@@ -69,8 +70,16 @@ func (c ObjectStateConfig) validate() error {
 		return fmt.Errorf("objectState.resendAfter must not be negative, got %s", *c.ResendAfter)
 	case c.MaxRecordsPerSecond < 0:
 		return fmt.Errorf("objectState.maxRecordsPerSecond must not be negative, got %v", c.MaxRecordsPerSecond)
+	case c.Proxy != "" && !absoluteURL(c.Proxy):
+		// The proxy URL can hold credentials, so the error does not quote it.
+		return errors.New("objectState.proxy must be an absolute URL")
 	}
 	return nil
+}
+
+func absoluteURL(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && u.Scheme != "" && u.Host != ""
 }
 
 func (c ObjectStateConfig) resendAfter() time.Duration {

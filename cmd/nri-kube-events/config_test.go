@@ -135,6 +135,9 @@ func TestObjectStateValidate(t *testing.T) {
 	oc := valid()
 	oc.ResendAfter = &zero
 	require.NoError(t, oc.validate(), "0 turns the resend off")
+	oc = valid()
+	oc.Proxy = "http://user:pw@proxy.local:3128"
+	require.NoError(t, oc.validate())
 
 	negative := -time.Hour
 	for name, mutate := range map[string]func(*ObjectStateConfig){
@@ -143,6 +146,7 @@ func TestObjectStateValidate(t *testing.T) {
 		"namespace":           func(c *ObjectStateConfig) { c.Namespace = "" },
 		"resendAfter":         func(c *ObjectStateConfig) { c.ResendAfter = &negative },
 		"maxRecordsPerSecond": func(c *ObjectStateConfig) { c.MaxRecordsPerSecond = -1 },
+		"proxy":               func(c *ObjectStateConfig) { c.Proxy = "proxy.local:3128" },
 	} {
 		oc := valid()
 		mutate(&oc)
