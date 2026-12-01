@@ -769,3 +769,28 @@ func TestPrepareObjectKeysMarkersPerObject(t *testing.T) {
 	assert.Equal(t, expectRedacted(objectKey(key, "uid-a"), "same"), va)
 	assert.Equal(t, []byte(nil), objectKey(nil, "uid-a"), "no key, no HMAC")
 }
+
+func TestRedactThirdReviewCases(t *testing.T) {
+	key := []byte("k")
+	secretValue := "hunter2xyz"
+	spec := func(out map[string]any) map[string]any { return out["spec"].(map[string]any) }
+	manifest := func(text string) string {
+		out := Redact(map[string]any{"apiVersion": "fleet.cattle.io/v1alpha1", "kind": "Bundle", "metadata": map[string]any{"name": "b"},
+			"spec": map[string]any{"manifest": text}}, key)
+		return spec(out)["manifest"].(string)
+	}
+
+	t.Run("a stream whose first document is not a mapping", func(t *testing.T) {
+		later := "---\napiVersion: v1\nkind: Secret\nstringData:\n  anything: " + secretValue + "\n"
+		for name, first := range map[string]string{
+			"helm template comment": "# Source: chart/templates/secret.yaml\n",
+			"null":                  "null\n",
+			"list":                  "- a\n- b\n",
+		} {
+			got := manifest(first + later)
+			assert.NotContains(t, got, secretValue, name)
+			assert.Contains(t, got, expectRedacted(key, secretValue), name)
+		}
+		assert.Equal(t, "line one\nline two: kept", manifest("line one\nline two: kept"), "prose stays")
+	})
+}

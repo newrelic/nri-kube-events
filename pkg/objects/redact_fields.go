@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -549,7 +550,7 @@ func redactStructuredText(s string, key []byte) (string, bool) {
 		return "", false
 	}
 	docs, err := decodeYAMLDocuments(s)
-	if len(docs) == 0 || docs[0].Content[0].Kind != yaml.MappingNode {
+	if !slices.ContainsFunc(docs, isYAMLCollection) {
 		return "", false
 	}
 	if err != nil {
@@ -599,12 +600,24 @@ func decodeYAMLDocuments(s string) ([]*yaml.Node, error) {
 	}
 }
 
+// isYAMLCollection reports whether doc holds a mapping or a sequence. A stream is redacted
+// when any of its documents does, so one that opens with a comment-only document, as helm
+// template output does, or with null or a list, is not sent as it is.
+func isYAMLCollection(doc *yaml.Node) bool {
+	k := doc.Content[0].Kind
+	return k == yaml.MappingNode || k == yaml.SequenceNode
+}
+
 // redactYAMLDocument redacts the top-level mapping of one YAML document: every value under
 // a data, binaryData or stringData key, and below any other key what the tree rules redact.
 // A document that is not a mapping, such as a list or a scalar, gets the tree rules too. It
 // reports whether it replaced any value.
 func redactYAMLDocument(top *yaml.Node, key []byte) bool {
-	if top.Kind != yaml.MappingNode {
+	switch top.Kind {
+	case yaml.ScalarNode:
+		return markYAMLScalar(top, key, false)
+	case yaml.MappingNode:
+	default:
 		return redactYAMLNode(top, key, false)
 	}
 	changed := false
