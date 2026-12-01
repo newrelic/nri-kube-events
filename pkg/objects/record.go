@@ -47,7 +47,11 @@ const (
 // a Record is the size of the event the sink sends. Attributes["timestamp"] is int64 Unix
 // seconds. Object records and tombstones also carry Attributes["timestampMs"], the same
 // time in int64 Unix milliseconds, so a reader can order two versions of one object sent
-// within the same second.
+// within the same second. Both come from the carrier's clock: after a restart on a node
+// whose clock is behind, or a clock step back, a newer version can carry an older
+// timestamp. The carrier runs one replica, so this needs a skewed node or a clock step;
+// k8s.resourceVersion and object.hash tell two versions apart, but resource versions are
+// opaque and only the API server may compare them.
 type Record struct {
 	Attributes map[string]any `json:"attributes"`
 	Summary    string         `json:"summary"`
