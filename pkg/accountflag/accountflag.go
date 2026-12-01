@@ -243,10 +243,7 @@ func (p *Poller) poll(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if p.apply(enabled, found) == On {
-		p.onPoll.Store(p.polls.Load() + 1)
-	}
-	p.polls.Add(1)
+	p.apply(enabled, found)
 	select {
 	case p.polled <- struct{}{}:
 	default:
@@ -258,10 +255,12 @@ func (p *Poller) redact(s string) string {
 	return strings.ReplaceAll(s, p.cfg.LicenseKey, "[redacted]")
 }
 
-// apply moves the state for one successful answer. An explicit value sets it. An answer
-// without the flag keeps On or Off and turns Unknown into Off. It returns the new state
-// when the state changed, and Unknown when it did not.
-func (p *Poller) apply(enabled, found bool) State {
+// apply moves the state for one successful answer and counts the poll. An explicit value
+// sets the state. An answer without the flag keeps On or Off and turns Unknown into Off.
+// The poll count and, for a change to On, onPoll are stored before the new state, so a
+// reader that sees the new state also sees the poll that set it, and a gate waiting for a
+// second poll that reads On cannot take this poll for it.
+func (p *Poller) apply(enabled, found bool) {
 	cur := p.State()
 	next := cur
 	switch {
@@ -272,8 +271,13 @@ func (p *Poller) apply(enabled, found bool) State {
 	case cur == Unknown:
 		next = Off
 	}
+	n := p.polls.Load() + 1
+	if next != cur && next == On {
+		p.onPoll.Store(n)
+	}
+	p.polls.Store(n)
 	if next == cur {
-		return 0
+		return
 	}
 	p.state.Store(int32(next))
 	setStateMetric(next)
@@ -283,7 +287,6 @@ func (p *Poller) apply(enabled, found bool) State {
 	}
 	log.WithFields(log.Fields{"from": cur.String(), "to": next.String()}).
 		Info("accountflag: collection flag changed")
-	return next
 }
 
 type command struct {

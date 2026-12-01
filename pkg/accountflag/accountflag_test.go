@@ -455,3 +455,25 @@ func TestPollsAndOnSincePoll(t *testing.T) {
 	assert.Equal(t, uint64(2), p.OnSincePoll(), "the second poll turned it on")
 	assert.True(t, drained(p.Polled()))
 }
+
+// A reader woken by Changed that sees On also sees the poll that turned it On, so
+// Polls() <= OnSincePoll() holds and a gate cannot take this poll for a second one.
+func TestChangeToOnPublishesPollFirst(t *testing.T) {
+	for range 50 {
+		srv := newCmdServer(t, flagOff, flagOn)
+		p := newTestPoller(t, srv.URL)
+		seen := make(chan [2]uint64, 1)
+		go func() {
+			for range p.Changed() {
+				if p.State() == On {
+					seen <- [2]uint64{p.Polls(), p.OnSincePoll()}
+					return
+				}
+			}
+		}()
+		runScript(t, p, srv)
+		got := <-seen
+		assert.LessOrEqual(t, got[0], got[1], "polls %d, onPoll %d", got[0], got[1])
+		assert.Equal(t, uint64(2), got[1])
+	}
+}
