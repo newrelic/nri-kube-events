@@ -99,6 +99,31 @@ func TestNodeMemoryPressureFalseIsHealthy(t *testing.T) {
 	assert.True(t, *h.Ready)
 }
 
+// node-problem-detector, on GKE and AKS, sets conditions that are False while the node is
+// healthy. They are negative, so a healthy node is not unhealthy, and one that is True is.
+func TestNodeProblemDetectorConditions(t *testing.T) {
+	types := []string{
+		"KernelDeadlock", "ReadonlyFilesystem", "CorruptDockerOverlay2", "FrequentKubeletRestart",
+		"FrequentDockerRestart", "FrequentContainerdRestart", "FrequentUnregisterNetDevice",
+		"KubeletProblem", "ContainerRuntimeProblem", "FilesystemCorruptionProblem",
+		"VMEventScheduled", "FreezeScheduled", "RebootScheduled", "RedeployScheduled",
+		"PreemptScheduled", "TerminateScheduled",
+	}
+	conds := []map[string]any{cond("Ready", "True", "KubeletReady")}
+	for _, typ := range types {
+		conds = append(conds, cond(typ, "False", "NoProblem"))
+	}
+	h := ComputeHealth(withConditions("Node", conds...))
+	assert.Empty(t, h.ConditionsUnhealthy)
+	assert.False(t, h.Unhealthy)
+
+	for _, typ := range types {
+		h := ComputeHealth(withConditions("Node", cond("Ready", "True", "KubeletReady"), cond(typ, "True", "Detected")))
+		assert.True(t, h.Unhealthy, typ)
+	}
+	assert.False(t, isNegativeCondition("PodScheduled"))
+}
+
 func TestProviderInstalledIsNotNegative(t *testing.T) {
 	assert.False(t, isNegativeCondition("ProviderInstalled"))
 	h := ComputeHealth(withConditions("Provider", cond("ProviderInstalled", "True", "")))

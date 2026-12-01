@@ -43,6 +43,14 @@ var negativeExact = map[string]bool{
 	"deleting":            true,
 	"activeincident":      true,
 	"activefreeze":        true,
+	// AKS node-problem-detector conditions for scheduled VM maintenance, False when none is
+	// scheduled. "Scheduled" is not a negative word, because PodScheduled is positive.
+	"vmeventscheduled":   true,
+	"freezescheduled":    true,
+	"rebootscheduled":    true,
+	"redeployscheduled":  true,
+	"preemptscheduled":   true,
+	"terminatescheduled": true,
 	// A FlowSchema is Dangling=True when its priority level does not exist.
 	"dangling": true,
 }
@@ -69,6 +77,17 @@ var negativeWords = map[string]bool{
 	"drifted":     true,
 	"expired":     true,
 	"invalid":     true,
+	// node-problem-detector conditions are False when healthy: KernelDeadlock,
+	// ReadonlyFilesystem, CorruptDockerOverlay2, Frequent{Kubelet,Docker,Containerd}Restart,
+	// FrequentUnregisterNetDevice, and AKS's KubeletProblem, ContainerRuntimeProblem and
+	// FilesystemCorruptionProblem.
+	"problem":    true,
+	"deadlock":   true,
+	"readonly":   true,
+	"corrupt":    true,
+	"corruption": true,
+	"frequent":   true,
+	"panic":      true,
 }
 
 // transientTypes describe an action in progress. Neither status of them is bad.
