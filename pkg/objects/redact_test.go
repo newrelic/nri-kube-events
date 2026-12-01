@@ -264,6 +264,46 @@ func TestRedactKeepsSecretVolumeReferences(t *testing.T) {
 
 // key and path name a credential only beside name, as in secretKeyRef, or beside each
 // other, as in a volume's items. Alone under a credential-named field they hold its value.
+// Credentials in fields and annotations with ordinary-looking names, found by probing the
+// carrier through the MCP server, are redacted; prose that names a scheme is kept.
+func TestRedactProbedCredentials(t *testing.T) {
+	key := []byte("k")
+	nrak := "NRAK-" + "ABCDEFGHIJKLMNOPQRSTUVWXYZ0"
+	basic := "Basic " + "dXNlcjpodW50ZXIy"
+	bearer := "Bearer " + "abc123.def456-ghi789"
+	slack := "https://hooks.slack.com/services/" + "T000/B000/XXXX"
+	//nolint:gosec // G101: test values, not credentials
+	obj := map[string]any{"apiVersion": "v1", "kind": "Pod", "metadata": map[string]any{"name": "p", "annotations": map[string]any{
+		"team/license":    nrak,
+		"x/authorization": basic,
+		"x/note":          "basic authentication is required",
+	}}, "spec": map[string]any{
+		"licenseKey":    "0123456789abcdef",
+		"authorization": "opaque-value-1",
+		"dsn":           "postgres-prod-1",
+		"auth":          "opaque-value-2",
+		"notify":        slack,
+		"containers": []any{map[string]any{"name": "c", "command": []any{
+			"curl", "-H", "Authorization: " + bearer, "https://example.com",
+		}}},
+		"message": "Bearer token expired; retrying",
+	}}
+	out := Redact(obj, key)
+	ann := out["metadata"].(map[string]any)["annotations"].(map[string]any)
+	assert.Equal(t, expectRedacted(key, nrak), ann["team/license"])
+	assert.Equal(t, expectRedacted(key, basic), ann["x/authorization"])
+	assert.Equal(t, "basic authentication is required", ann["x/note"])
+	spec := out["spec"].(map[string]any)
+	for _, f := range []string{"licenseKey", "authorization", "dsn", "auth"} {
+		assert.Equal(t, expectRedacted(key, obj["spec"].(map[string]any)[f].(string)), spec[f], f)
+	}
+	assert.Equal(t, expectRedacted(key, slack), spec["notify"])
+	cmd := spec["containers"].([]any)[0].(map[string]any)["command"].([]any)
+	assert.Equal(t, expectRedacted(key, "Authorization: "+bearer), cmd[2])
+	assert.Equal(t, "https://example.com", cmd[3])
+	assert.Equal(t, "Bearer token expired; retrying", spec["message"])
+}
+
 func TestRedactLoneKeyUnderCredentialField(t *testing.T) {
 	key := []byte("k")
 	value := "sk_live_" + "abc123def456"

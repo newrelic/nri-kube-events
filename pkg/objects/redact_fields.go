@@ -31,8 +31,9 @@ import (
 //   - every string under a field whose name looks like a credential (credentialName), at
 //     any depth outside metadata, and every string of a map or list under such a field;
 //   - every string, at any depth outside metadata, whose value looks like a credential
-//     (credentialValue): a private key, a JWT, an AWS access key id, a URL with a
-//     password, or a "password: ..." style assignment whose value looks like a token and
+//     (credentialValue): a private key, a JWT, an AWS access key id, a New Relic, GitHub,
+//     Slack, Stripe or Google API key, an incoming webhook URL, a URL with a password, a
+//     Bearer or Basic credential, or a "password: ..." style assignment whose value looks like a token and
 //     not like a word of prose, so a condition message such as "failed to refresh token:
 //     connection refused" is kept;
 //   - every annotation whose name looks like a credential or whose value does; every
@@ -55,6 +56,7 @@ import (
 var credentialWords = []string{
 	"password", "passwd", "passphrase", "secret", "token", "credential", "apikey",
 	"privatekey", "accesskey", "secretkey", "clientkey", "sshkey", "tlskey", "cert",
+	"authorization", "bearer", "licensekey", "dsn", "cookie", "signingkey",
 }
 
 // referenceSuffixes end the lowercase, punctuation-free names of fields that refer to a
@@ -93,7 +95,7 @@ func isReference(field string, has func(string) bool) bool {
 }
 
 // credentialShortNames are short names that hold a credential only as the whole name.
-var credentialShortNames = map[string]bool{"pass": true, "pw": true, "pwd": true}
+var credentialShortNames = map[string]bool{"pass": true, "pw": true, "pwd": true, "auth": true}
 
 // credentialName reports whether a field or annotation name looks like it holds a
 // credential, and does not merely refer to one.
@@ -135,7 +137,28 @@ var credentialValuePatterns = []*regexp.Regexp{
 	regexp.MustCompile(`eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.`),
 	regexp.MustCompile(`\b(AKIA|ASIA)[0-9A-Z]{16}\b`),
 	regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@`),
+	// New Relic user, insights and browser keys, and license keys.
+	regexp.MustCompile(`\bNR(AK|II|IQ|JS)-[A-Z0-9]{27}\b`),
+	regexp.MustCompile(`\b[0-9a-f]{36}NRAL\b`),
+	// GitHub, Slack, Stripe and Google API tokens.
+	regexp.MustCompile(`\b(gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})`),
+	regexp.MustCompile(`\bxox[abposr]-[A-Za-z0-9-]{10,}`),
+	regexp.MustCompile(`\b[rs]k_live_[A-Za-z0-9]{10,}`),
+	regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{35}\b`),
+	// Incoming webhook URLs, whose path is the credential.
+	regexp.MustCompile(`hooks\.slack\.com/(services|workflows)/|discord(app)?\.com/api/webhooks/|\.webhook\.office\.com/`),
 }
+
+// credentialHints are substrings one of which every credentialValuePatterns match holds, so
+// that most strings skip the regular expressions.
+var credentialHints = []string{
+	"PRIVATE KEY", "eyJ", "AKIA", "ASIA", "://", "NRAK-", "NRII-", "NRIQ-", "NRJS-", "NRAL",
+	"gh", "github_pat_", "xox", "k_live_", "AIza", "hooks.", "webhook",
+}
+
+// schemePattern matches an HTTP Authorization value, Bearer or Basic and its credential,
+// and captures the credential.
+var schemePattern = regexp.MustCompile(`(?i)\b(?:bearer|basic)\s+([A-Za-z0-9+/=._~-]{12,})`)
 
 // assignmentPattern matches a "password: value" style assignment and captures the value.
 var assignmentPattern = regexp.MustCompile(`(?i)(password|passwd|pwd|secret|token|api[_-]?key)["']?\s*[=:]\s*["']?([^\s"',}]+)`)
@@ -161,6 +184,24 @@ func tokenLike(value string, multiline bool) bool {
 	}) >= 0
 }
 
+func containsAny(s string, subs []string) bool {
+	for _, sub := range subs {
+		if strings.Contains(s, sub) {
+			return true
+		}
+	}
+	return false
+}
+
+func matchesAny(res []*regexp.Regexp, s string) bool {
+	for _, re := range res {
+		if re.MatchString(s) {
+			return true
+		}
+	}
+	return false
+}
+
 // minCredentialValue is the shortest string credentialValue checks.
 const minCredentialValue = 8
 
@@ -170,15 +211,18 @@ func credentialValue(s string) bool {
 	if len(s) < minCredentialValue {
 		return false
 	}
-	lower := strings.ToLower(s)
-	if !strings.Contains(s, "PRIVATE KEY") && !strings.Contains(s, "eyJ") && !strings.Contains(s, "AKIA") &&
-		!strings.Contains(s, "ASIA") && !strings.Contains(s, "://") && !strings.ContainsAny(lower, "=:") {
-		return false
+	if containsAny(s, credentialHints) && matchesAny(credentialValuePatterns, s) {
+		return true
 	}
-	for _, re := range credentialValuePatterns {
-		if re.MatchString(s) {
+	// A credential after Bearer or Basic holds a digit or a symbol, which keeps prose such
+	// as "basic authentication".
+	for _, m := range schemePattern.FindAllStringSubmatch(s, -1) {
+		if tokenLike(m[1], false) {
 			return true
 		}
+	}
+	if !strings.ContainsAny(s, "=:") {
+		return false
 	}
 	multiline := strings.Contains(s, "\n")
 	for _, m := range assignmentPattern.FindAllStringSubmatch(s, -1) {
