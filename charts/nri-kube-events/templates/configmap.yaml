@@ -35,6 +35,9 @@ data:
       nrStaging: {{ include "newrelic.common.nrStaging.value" . }}
       fedramp: {{ include "newrelic.common.fedramp.enabled.value" . }}
       proxy: {{ include "newrelic.common.proxy" . | quote }}
+      {{- if .Values.objectState.omitCustomResourceSpecs }}
+      omitCustomResourceSpecs: true
+      {{- end }}
       {{- with .Values.objectState.excludeResources }}
       excludeResources:
         {{- toYaml . | nindent 8 }}

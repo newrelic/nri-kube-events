@@ -82,6 +82,11 @@ type Config struct {
 	// resource alone for the core group: "leases.coordination.k8s.io", "configmaps". A kind
 	// excluded after it was collected is not tombstoned; its last records stay the newest.
 	ExcludeResources []string
+	// OmitCustomResourceSpecs sends, for a resource outside the built-in API groups (see
+	// builtinGroup), only apiVersion, kind, metadata and status: redaction outside Secrets
+	// is a heuristic, and a custom resource's spec can hold anything. The hash still covers
+	// the whole redacted object, so a spec change still sends a record.
+	OmitCustomResourceSpecs bool
 }
 
 func (c Config) withDefaults() Config {
@@ -683,7 +688,11 @@ func (w *Watcher) handle(ctx context.Context, gvr schema.GroupVersionResource, o
 	}
 
 	now := w.now()
-	recs, err := BuildRecords(red, hash, gvr, op, w.cfg.ClusterName, now)
+	body := red
+	if w.cfg.OmitCustomResourceSpecs && !builtinGroup(gvr.Group) {
+		body = metadataAndStatus(red)
+	}
+	recs, err := BuildRecords(body, hash, gvr, op, w.cfg.ClusterName, now)
 	if err != nil {
 		return fmt.Errorf("building records for %s %s: %w", gvrString, uid, err)
 	}
@@ -749,6 +758,25 @@ func prepareObject(gvr schema.GroupVersionResource, kind string, obj map[string]
 		redacted = Redact(typed, key)
 	}
 	return redacted, Hash(redacted)
+}
+
+// builtinGroup reports whether group is served by Kubernetes itself: the core group, a
+// group without a dot (apps, batch, policy, autoscaling), or one under k8s.io. Some CRDs use
+// k8s.io groups too, such as the Gateway API, and their specs are reviewed upstream.
+func builtinGroup(group string) bool {
+	return group == "" || !strings.Contains(group, ".") || group == "k8s.io" || strings.HasSuffix(group, ".k8s.io")
+}
+
+// metadataAndStatus returns a shallow copy of obj with only apiVersion, kind, metadata and
+// status.
+func metadataAndStatus(obj map[string]any) map[string]any {
+	out := make(map[string]any, 4)
+	for _, k := range []string{"apiVersion", "kind", "metadata", "status"} {
+		if v, ok := obj[k]; ok {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 // withTypeMeta returns obj with apiVersion set from gvr and kind set from discoveredKind

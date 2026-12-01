@@ -53,6 +53,8 @@ type ObjectStateConfig struct {
 	ExcludeResources []string `yaml:"excludeResources"`
 	// MaxRecordsPerSecond 0 means 3200.
 	MaxRecordsPerSecond float64 `yaml:"maxRecordsPerSecond"`
+	// OmitCustomResourceSpecs sends custom resources without their spec.
+	OmitCustomResourceSpecs bool `yaml:"omitCustomResourceSpecs"`
 	Enabled             bool    `yaml:"enabled"`
 	NRStaging           bool    `yaml:"nrStaging"`
 	Fedramp             bool    `yaml:"fedramp"`

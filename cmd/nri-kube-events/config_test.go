@@ -100,6 +100,7 @@ objectState:
   fedramp: true
   proxy: http://proxy.example:3128
   excludeResources: [leases.coordination.k8s.io, configmaps]
+  omitCustomResourceSpecs: true
 `))
 	require.NoError(t, err)
 	oc := cfg.ObjectState
@@ -113,6 +114,7 @@ objectState:
 	assert.True(t, oc.Fedramp)
 	assert.Equal(t, "http://proxy.example:3128", oc.Proxy)
 	assert.Equal(t, []string{"leases.coordination.k8s.io", "configmaps"}, oc.ExcludeResources)
+	assert.True(t, oc.OmitCustomResourceSpecs)
 }
 
 func TestObjectStateResendAfterDuration(t *testing.T) {

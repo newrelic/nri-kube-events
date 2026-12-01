@@ -1639,3 +1639,26 @@ func TestHeartbeatKindsKeepGroupsApart(t *testing.T) {
 	assert.Equal(t, "~Cluster.cluster.x-k8s.io=0,", hb.Attributes["carrier.kinds.p000"])
 	assert.Equal(t, "postgresql.cnpg.io/v1/clusters", hb.Attributes["carrier.failedKinds"])
 }
+
+// With OmitCustomResourceSpecs a custom resource is sent without its spec, a built-in one
+// with it, and the hash still covers the spec.
+func TestOmitCustomResourceSpecs(t *testing.T) {
+	cfg := testConfig()
+	cfg.OmitCustomResourceSpecs = true
+	w, _, _, sink := newTestWatcher(t, cfg, nil)
+	ctx := context.Background()
+	wd := widget("w", "uid-w")
+	require.NoError(t, w.HandleObject(ctx, widgetGVR, OpInitial, wd.Object))
+	require.NoError(t, w.HandleObject(ctx, cmGVR, OpInitial, configMap("a", "uid-a", "v1").Object))
+	recs := sink.objectRecords()
+	require.Len(t, recs, 2)
+	assert.NotContains(t, recs[0].Attributes["object.p000"], `"spec"`)
+	assert.Contains(t, recs[0].Attributes["object.p000"], `"metadata"`)
+	assert.Contains(t, recs[1].Attributes["object.p000"], `"data"`, "a built-in kind keeps its body")
+	_, hash := prepareObject(widgetGVR, "Widget", wd.Object, watcherKey)
+	assert.Equal(t, hash, recs[0].Attributes["object.hash"])
+
+	for group, builtin := range map[string]bool{"": true, "apps": true, "networking.k8s.io": true, "k8s.io": true, "example.com": false, "argoproj.io": false, "fakek8s.io": false} {
+		assert.Equal(t, builtin, builtinGroup(group), group)
+	}
+}

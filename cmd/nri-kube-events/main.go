@@ -342,12 +342,13 @@ func newObjectCarrier(ctx context.Context, oc ObjectStateConfig) (*objectCarrier
 	poller := c.poller
 	flagState := func() string { return poller.State().String() }
 	c.watcherConfig = objects.Config{
-		ClusterName:       oc.ClusterName,
-		Namespace:         oc.Namespace,
-		ResendAfter:       oc.resendAfter(),
-		MaxResendsPerScan: maxResendsPerScan(oc.maxRecordsPerSecond()),
-		ExcludeResources:  oc.ExcludeResources,
-		AccountFlag:       flagState,
+		ClusterName:             oc.ClusterName,
+		Namespace:               oc.Namespace,
+		ResendAfter:             oc.resendAfter(),
+		MaxResendsPerScan:       maxResendsPerScan(oc.maxRecordsPerSecond()),
+		ExcludeResources:        oc.ExcludeResources,
+		AccountFlag:             flagState,
+		OmitCustomResourceSpecs: oc.OmitCustomResourceSpecs,
 	}
 	return c, nil
 }
