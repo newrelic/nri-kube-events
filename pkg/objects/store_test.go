@@ -1169,3 +1169,37 @@ func TestReplacedRedactionKeyIsCounted(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, before+1, counterValue(t, metricRedactionKeyReplaced), "the Secret was emptied while the store existed")
 }
+
+// The per-shard sizes kept by Put and Delete equal the encoded shards, before and after the
+// shard count changes, so a flush can size shards without encoding the store.
+func TestShardIndexMatchesEncodedShards(t *testing.T) {
+	s := NewStore(fake.NewClientset(), "ns")
+	check := func() {
+		t.Helper()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.ensureIndex()
+		for i, g := range s.group(s.shards) {
+			assert.Equal(t, shardBytes(g), s.shardSize[i], "shard %d bytes", i)
+			assert.Len(t, s.members[i], len(g), "shard %d entries", i)
+		}
+	}
+	for i := 0; i < 300; i++ {
+		s.Put(testUID(i), testEntry(i))
+	}
+	for i := 0; i < 300; i += 3 {
+		e := testEntry(i)
+		e.Name = "a-longer-name-than-before"
+		s.Put(testUID(i), e)
+	}
+	for i := 1; i < 300; i += 5 {
+		s.Delete(testUID(i))
+	}
+	s.Delete("not-stored")
+	check()
+	s.mu.Lock()
+	s.shards = 7
+	s.mu.Unlock()
+	s.Put(testUID(1), testEntry(1))
+	check()
+}

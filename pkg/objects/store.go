@@ -104,6 +104,13 @@ type Store struct {
 	verifyPointer bool
 	// overCapacity is set while the store needs more than MaxShards shards.
 	overCapacity bool
+	// members holds, per shard of indexShards shards, the encoded size of each of its uids,
+	// and shardSize the sum, so a flush sizes the shards without encoding the store and
+	// encodes only the shards it writes. Put and Delete keep them current; ensureIndex
+	// rebuilds them after the shard count changes.
+	members     []map[string]int
+	shardSize   []int
+	indexShards int
 }
 
 // NewStore returns an empty store with one shard. Call Load to read the stored entries.
@@ -274,6 +281,7 @@ func (s *Store) Load(ctx context.Context) error {
 	defer s.mu.Unlock()
 	s.entries = entries
 	s.shards = shards
+	s.members = nil
 	s.dirty = map[int]time.Time{}
 	s.rewrite = relayout || (complete && shards != ptrShards)
 	s.hasPointer = ptr != nil
@@ -418,7 +426,12 @@ func (s *Store) Put(uid string, e Entry) {
 		return
 	}
 	s.entries[uid] = e
-	s.markDirty(shardOf(uid, s.shards))
+	s.ensureIndex()
+	i := shardOf(uid, s.shards)
+	n := encodedSize(uid, e)
+	s.shardSize[i] += n - s.members[i][uid]
+	s.members[i][uid] = n
+	s.markDirty(i)
 }
 
 // Len returns the number of entries in the store.
@@ -436,7 +449,61 @@ func (s *Store) Delete(uid string) {
 		return
 	}
 	delete(s.entries, uid)
-	s.markDirty(shardOf(uid, s.shards))
+	s.ensureIndex()
+	i := shardOf(uid, s.shards)
+	s.shardSize[i] -= s.members[i][uid]
+	delete(s.members[i], uid)
+	s.markDirty(i)
+}
+
+// ensureIndex rebuilds members and shardSize when they do not describe s.shards shards.
+// The caller holds s.mu.
+func (s *Store) ensureIndex() {
+	if s.members != nil && s.indexShards == s.shards {
+		return
+	}
+	s.members = make([]map[string]int, s.shards)
+	s.shardSize = make([]int, s.shards)
+	for i := range s.members {
+		s.members[i] = map[string]int{}
+	}
+	for uid, e := range s.entries {
+		i := shardOf(uid, s.shards)
+		n := encodedSize(uid, e)
+		s.members[i][uid] = n
+		s.shardSize[i] += n
+	}
+	s.indexShards = s.shards
+}
+
+// encodedSize is the bytes uid and e take in a shard's data.
+func encodedSize(uid string, e Entry) int { return len(uid) + len(encodeEntry(e)) }
+
+// overfullShard reports whether a shard holds more than maxShardEntries entries or more than
+// maxShardBytes of encoded data. The caller holds s.mu and has called ensureIndex.
+func (s *Store) overfullShard() bool {
+	for i, m := range s.members {
+		if len(m) > maxShardEntries || s.shardSize[i] > maxShardBytes {
+			return true
+		}
+	}
+	return false
+}
+
+// shardData encodes the entries of each shard of write. The caller holds s.mu and has
+// called ensureIndex.
+func (s *Store) shardData(write []dirtyShard) map[int]map[string]string {
+	out := make(map[int]map[string]string, len(write))
+	for _, d := range write {
+		data := map[string]string{}
+		if d.shard < len(s.members) {
+			for uid := range s.members[d.shard] {
+				data[uid] = encodeEntry(s.entries[uid])
+			}
+		}
+		out[d.shard] = data
+	}
+	return out
 }
 
 // entriesWhere returns a copy of the entries for which keep returns true.
@@ -510,7 +577,7 @@ func (s *Store) FlushBudget(ctx context.Context, budget int) (err error) {
 		s.mu.Unlock()
 		return nil
 	}
-	groups, err := s.layout()
+	shards, err := s.layout()
 	if err != nil {
 		s.mu.Unlock()
 		return err
@@ -527,26 +594,28 @@ func (s *Store) FlushBudget(ctx context.Context, budget int) (err error) {
 	}
 	if s.reshardGen != 0 {
 		gen := s.reshardGen
-		write := s.takeReshard(groups, budget)
+		write := s.takeReshard(shards, budget)
+		data := s.shardData(write)
 		s.mu.Unlock()
-		return s.reshard(ctx, gen, groups, write)
+		return s.reshard(ctx, gen, shards, write, data)
 	}
-	return s.writeInPlace(ctx, groups, budget)
+	return s.writeInPlace(ctx, budget)
 }
 
 // writeInPlace writes the dirty shards of the generation in use within budget, then
 // deletes leftover generations when cleanup is set. The caller holds s.mu, which
 // writeInPlace releases.
-func (s *Store) writeInPlace(ctx context.Context, groups []map[string]string, budget int) error {
-	gen := s.gen
-	write := s.takeDirty(groups, budget)
+func (s *Store) writeInPlace(ctx context.Context, budget int) error {
+	gen, shards := s.gen, s.shards
+	write := s.takeDirty(budget)
+	data := s.shardData(write)
 	cleanup := s.cleanup
 	metricHashStoreDirtyShards.Set(float64(len(s.dirty)))
 	s.mu.Unlock()
 
 	var firstErr error
 	for _, d := range write {
-		if err := s.writeShard(ctx, gen, d.shard, groups[d.shard], true); err != nil {
+		if err := s.writeShard(ctx, gen, d.shard, data[d.shard], true); err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}
@@ -559,7 +628,7 @@ func (s *Store) writeInPlace(ctx context.Context, groups []map[string]string, bu
 		}
 	}
 	if cleanup {
-		if err := s.deleteOldGenerations(ctx, gen, len(groups)); err != nil && firstErr == nil {
+		if err := s.deleteOldGenerations(ctx, gen, shards); err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}
@@ -573,8 +642,9 @@ type dirtyShard struct {
 }
 
 // takeDirty removes from s.dirty, and returns oldest change first, the shards one flush
-// writes within budget bytes (see FlushBudget). The caller holds s.mu.
-func (s *Store) takeDirty(groups []map[string]string, budget int) []dirtyShard {
+// writes within budget bytes (see FlushBudget). The caller holds s.mu and has called
+// ensureIndex.
+func (s *Store) takeDirty(budget int) []dirtyShard {
 	all := make([]dirtyShard, 0, len(s.dirty))
 	for i, since := range s.dirty {
 		all = append(all, dirtyShard{shard: i, since: since})
@@ -589,8 +659,8 @@ func (s *Store) takeDirty(groups []map[string]string, budget int) []dirtyShard {
 	written := 0
 	for _, d := range all {
 		n := 0
-		if d.shard < len(groups) {
-			n = shardBytes(groups[d.shard])
+		if d.shard < len(s.shardSize) {
+			n = s.shardSize[d.shard]
 		}
 		if budget > 0 && len(take) > 0 && written+n > budget {
 			break
@@ -602,13 +672,12 @@ func (s *Store) takeDirty(groups []map[string]string, budget int) []dirtyShard {
 	return take
 }
 
-// layout returns the entries grouped by shard, raising the shard count, and marking a
-// reshard, until no shard is overfull. A store that would need more than MaxShards shards
-// is refused with an error, an error log the first time, and the over-capacity gauge. The
-// caller holds s.mu.
-func (s *Store) layout() ([]map[string]string, error) {
-	groups := s.group(s.shards)
-	for overfull(groups) {
+// layout returns the shard count, raising it, and marking a reshard, until no shard is
+// overfull. A store that would need more than MaxShards shards is refused with an error, an
+// error log the first time, and the over-capacity gauge. The caller holds s.mu.
+func (s *Store) layout() (int, error) {
+	s.ensureIndex()
+	for s.overfullShard() {
 		if s.shards == MaxShards {
 			n := len(s.entries)
 			if !s.overCapacity {
@@ -617,17 +686,17 @@ func (s *Store) layout() ([]map[string]string, error) {
 			}
 			s.overCapacity = true
 			metricHashStoreOverCapacity.Set(1)
-			return nil, fmt.Errorf("hash store of %d entries needs more than %d shards; not writing it", n, MaxShards)
+			return 0, fmt.Errorf("hash store of %d entries needs more than %d shards; not writing it", n, MaxShards)
 		}
 		s.shards++
 		s.rewrite = true
-		groups = s.group(s.shards)
+		s.ensureIndex()
 	}
 	if s.overCapacity {
 		s.overCapacity = false
 		metricHashStoreOverCapacity.Set(0)
 	}
-	return groups, nil
+	return s.shards, nil
 }
 
 // beginReshard starts a reshard into a new generation, in the slot the pointer does not
@@ -648,17 +717,18 @@ func (s *Store) beginReshard() {
 // reshardLeft. A change of shard count since the reshard began starts its shards over. A
 // change to a shard that is still left only moves its time earlier; a change to a shard
 // already written stays in dirty, so every flush shrinks reshardLeft and the reshard ends
-// within about one flush per shard however much the store changes. The caller holds s.mu.
-func (s *Store) takeReshard(groups []map[string]string, budget int) []dirtyShard {
-	if s.reshardShards != len(groups) {
+// within about one flush per shard however much the store changes. The caller holds s.mu
+// and has called ensureIndex for shards shards.
+func (s *Store) takeReshard(shards, budget int) []dirtyShard {
+	if s.reshardShards != shards {
 		now := time.Now()
-		s.reshardShards = len(groups)
-		s.reshardLeft = make(map[int]time.Time, len(groups))
-		for i := range groups {
+		s.reshardShards = shards
+		s.reshardLeft = make(map[int]time.Time, shards)
+		for i := range shards {
 			s.reshardLeft[i] = now
 		}
 		for i, since := range s.dirty {
-			if since.Before(now) && i < len(groups) {
+			if since.Before(now) && i < shards {
 				s.reshardLeft[i] = since
 			}
 		}
@@ -685,7 +755,7 @@ func (s *Store) takeReshard(groups []map[string]string, budget int) []dirtyShard
 	var take []dirtyShard
 	written := 0
 	for _, d := range left {
-		n := shardBytes(groups[d.shard])
+		n := s.shardSize[d.shard]
 		if budget > 0 && len(take) > 0 && written+n > budget {
 			break
 		}
@@ -698,17 +768,18 @@ func (s *Store) takeReshard(groups []map[string]string, budget int) []dirtyShard
 	return take
 }
 
-// reshard writes the shards write of generation gen, the reshard in progress, from groups.
+// reshard writes the shards write of generation gen, the reshard in progress, of shards
+// shards, from data.
 // Once every shard of gen is written it moves the pointer to gen and deletes the older
 // generations. Until then the pointer stays on the old generation, which is not written
 // any more: a crash in between leaves both, and the next Load merges them, newest copy of
 // each uid first. A shard that fails is written again at the next flush. A pointer write
 // that fails may still have landed, so the next flush reads the pointer before it
 // continues.
-func (s *Store) reshard(ctx context.Context, gen int, groups []map[string]string, write []dirtyShard) error {
+func (s *Store) reshard(ctx context.Context, gen, shards int, write []dirtyShard, data map[int]map[string]string) error {
 	for k, d := range write {
 		// Create falls back to Update if a shard of gen already exists.
-		if err := s.writeShard(ctx, gen, d.shard, groups[d.shard], false); err != nil {
+		if err := s.writeShard(ctx, gen, d.shard, data[d.shard], false); err != nil {
 			s.mu.Lock()
 			for _, again := range write[k:] {
 				s.reshardLeft[again.shard] = again.since
@@ -724,14 +795,14 @@ func (s *Store) reshard(ctx context.Context, gen int, groups []map[string]string
 	if !done {
 		return nil
 	}
-	if err := s.writePointer(ctx, gen, len(groups)); err != nil {
+	if err := s.writePointer(ctx, gen, shards); err != nil {
 		s.mu.Lock()
 		s.verifyPointer = true
 		s.mu.Unlock()
 		return err
 	}
 	s.finishReshard(gen)
-	return s.deleteOldGenerations(ctx, gen, len(groups))
+	return s.deleteOldGenerations(ctx, gen, shards)
 }
 
 // finishReshard makes gen, whose pointer write succeeded, the generation in use.
@@ -807,12 +878,6 @@ func (s *Store) writePointer(ctx context.Context, gen, shards int) error {
 		return fmt.Errorf("writing hash store pointer %s: %w", pointerName, err)
 	}
 	return nil
-}
-
-// group returns the encoded entries of each shard for the given shard count. The caller
-// holds s.mu.
-func (s *Store) group(shards int) []map[string]string {
-	return groupEntries(s.entries, shards)
 }
 
 func groupEntries(entries map[string]Entry, shards int) []map[string]string {

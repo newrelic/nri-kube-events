@@ -77,3 +77,9 @@ func ShardNames() []string {
 func buildRecords(obj map[string]any, gvr schema.GroupVersionResource, op Op, cluster string, now time.Time) ([]Record, error) {
 	return BuildRecords(obj, Hash(obj), gvr, op, cluster, now)
 }
+
+// group returns the encoded entries of each shard for the given shard count. The caller
+// holds s.mu.
+func (s *Store) group(shards int) []map[string]string {
+	return groupEntries(s.entries, shards)
+}
