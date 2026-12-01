@@ -287,3 +287,28 @@ func TestWatchThatKeepsFailingRelists(t *testing.T) {
 	require.Eventually(t, func() bool { return lists.Load() >= 2 }, 10*time.Second, 10*time.Millisecond, "no relist after the watch kept failing")
 	assert.GreaterOrEqual(t, int(opens.Load()), 2, "the watch is retried before the relist")
 }
+
+// watchKind reports a healthy watch before the failures that end it, so runKind starts the
+// relist backoff over instead of compounding incidents days apart.
+func TestWatchKindReportsHealthyWatch(t *testing.T) {
+	w, dyn, _, _ := newTestWatcher(t, testConfig(), nil)
+	w.watchFailuresBeforeRelist = 1
+	var opens atomic.Int32
+	dyn.PrependWatchReactor("configmaps", func(k8stesting.Action) (bool, watch.Interface, error) {
+		if opens.Add(1) == 1 {
+			fw := watch.NewFakeWithChanSize(1, false)
+			fw.Add(configMap("a", "uid-a", "v1"))
+			fw.Stop()
+			return true, fw, nil
+		}
+		return true, nil, apierrors.NewForbidden(cmGVR.GroupResource(), "", fmt.Errorf("watch denied"))
+	})
+	s := w.newObjectStore(context.Background(), cmGVR)
+	gaveUp, healthy := w.watchKind(context.Background(), cmGVR, s, "1")
+	assert.True(t, gaveUp)
+	assert.True(t, healthy)
+
+	gaveUp, healthy = w.watchKind(context.Background(), cmGVR, s, "1")
+	assert.True(t, gaveUp)
+	assert.False(t, healthy, "a watch that only failed is not healthy")
+}

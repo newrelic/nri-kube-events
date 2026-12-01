@@ -65,12 +65,16 @@ func (w *Watcher) runKind(ctx context.Context, gvr schema.GroupVersionResource, 
 			wait = min(backoffFactor*wait, listRetryMax)
 			continue
 		}
-		if !w.watchKind(ctx, gvr, s, rv) {
+		gaveUp, healthy := w.watchKind(ctx, gvr, s, rv)
+		if !gaveUp || healthy {
 			wait = listRetryInitial
+		}
+		if !gaveUp {
 			continue
 		}
 		// The watch kept failing. The backoff carries over to the next list, so a kind
-		// whose watch is refused is listed again at most about every listRetryMax.
+		// whose watch is refused is listed again at most about every listRetryMax; it
+		// starts over after a healthy watch, so incidents days apart do not compound.
 		sleepCtx(ctx, jittered(wait))
 		wait = min(backoffFactor*wait, listRetryMax)
 	}
@@ -129,9 +133,10 @@ func (w *Watcher) listKind(ctx context.Context, gvr schema.GroupVersionResource,
 }
 
 // watchKind watches gvr from rv and hands every event to s, until ctx is canceled or the
-// watch can no longer resume, which ends in a new list. It reports true when it ended after
-// w.watchFailuresBeforeRelist failures in a row.
-func (w *Watcher) watchKind(ctx context.Context, gvr schema.GroupVersionResource, s *objectStore, rv string) bool {
+// watch can no longer resume, which ends in a new list. gaveUp reports that it ended after
+// w.watchFailuresBeforeRelist failures in a row, and healthy that a watch delivered events
+// or stayed open before them.
+func (w *Watcher) watchKind(ctx context.Context, gvr schema.GroupVersionResource, s *objectStore, rv string) (gaveUp, healthy bool) {
 	wait := listRetryInitial
 	failures := 0
 	// failed counts one failure and reports whether the watch gives up for a new list.
@@ -154,11 +159,11 @@ func (w *Watcher) watchKind(ctx context.Context, gvr schema.GroupVersionResource
 		})
 		if err != nil {
 			if apierrors.IsResourceExpired(err) || apierrors.IsGone(err) || ctx.Err() != nil {
-				return false
+				return false, healthy
 			}
 			w.warner.warn(log.WithError(err).WithField("gvr", GVRString(gvr)), "objects: watch failed; retrying")
 			if failed() {
-				return true
+				return true, healthy
 			}
 			continue
 		}
@@ -166,7 +171,7 @@ func (w *Watcher) watchKind(ctx context.Context, gvr schema.GroupVersionResource
 		next, events, err := s.consume(ctx, wi, rv)
 		wi.Stop()
 		if errors.Is(err, errRelist) {
-			return false
+			return false, healthy
 		}
 		rv = next
 		// A watch that ends with an error, or soon after it opened without delivering an
@@ -177,14 +182,15 @@ func (w *Watcher) watchKind(ctx context.Context, gvr schema.GroupVersionResource
 				w.warner.warn(log.WithError(err).WithField("gvr", GVRString(gvr)), "objects: watch ended with an error; retrying")
 			}
 			if failed() {
-				return true
+				return true, healthy
 			}
 			continue
 		}
 		wait = listRetryInitial
 		failures = 0
+		healthy = true
 	}
-	return false
+	return false, healthy
 }
 
 // consume hands the events of wi to s until wi ends, and returns the last resource version
