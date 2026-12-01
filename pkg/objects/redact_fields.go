@@ -71,20 +71,31 @@ var referenceLeaves = map[string]bool{
 	"optional": true, "mountPath": true, "mode": true, "items": true,
 }
 
-// pairedReferenceLeaves are identifiers only beside a sibling that names the credential or
-// the file it lands in: key in secretKeyRef {name, key}, key and path in a volume's items
-// {key, path}. Alone, as in credentials: {key: ...}, they hold the credential.
+// pairedReferenceLeaves are identifiers only in a map that refers to a credential, see
+// referencePair. Elsewhere, as in credentials: {key, path} or apiKey: {name, key}, they
+// may hold the credential.
 var pairedReferenceLeaves = map[string]bool{"key": true, "path": true}
 
+// referencePair reports whether a map, the value of field, refers to a credential by key:
+// a *Ref with a name, such as secretKeyRef or passwordSecretRef {name, key}, or an element
+// of a volume's items {key, path}. has reports whether the map holds a field.
+func referencePair(field string, has func(string) bool) bool {
+	if field == "items" {
+		return has("key") && has("path")
+	}
+	n := normalizeName(field)
+	return (strings.HasSuffix(n, "ref") || strings.HasSuffix(n, "refs")) && has("name")
+}
+
 // isReference reports whether a field below a credential-named field holds an identifier
-// of the credential, such as name or secretName, and not its value. has reports whether
-// the map that holds field also holds a sibling.
-func isReference(field string, has func(string) bool) bool {
+// of the credential, such as name or secretName, and not its value. paired is set when the
+// map that holds field is a referencePair.
+func isReference(field string, paired bool) bool {
 	if referenceLeaves[field] {
 		return true
 	}
 	if pairedReferenceLeaves[field] {
-		return has("name") || (has("key") && has("path"))
+		return paired
 	}
 	n := normalizeName(field)
 	for _, s := range referenceSuffixes {
@@ -282,19 +293,16 @@ func redactConfigMapData(cm map[string]any, key []byte) {
 // set below a credential-named field, where every string is redacted except the identifier
 // fields in referenceLeaves.
 func redactTree(field string, v any, key []byte, inCredential bool) any {
-	return redactTreeIn(field, v, key, inCredential, noSiblings)
+	return redactTreeIn(field, v, key, inCredential, false)
 }
 
-// noSiblings is the sibling lookup of a value that no map holds.
-func noSiblings(string) bool { return false }
-
-// redactTreeIn is redactTree for the value of field in a map, where has reports whether
-// that map also holds a sibling.
-func redactTreeIn(field string, v any, key []byte, inCredential bool, has func(string) bool) any {
+// redactTreeIn is redactTree for the value of field in a map, where paired is set when
+// that map is a referencePair.
+func redactTreeIn(field string, v any, key []byte, inCredential, paired bool) any {
 	cred := inCredential || credentialName(field)
 	switch t := v.(type) {
 	case string:
-		return redactString(field, t, key, inCredential, has)
+		return redactString(field, t, key, inCredential, paired)
 	case map[string]any:
 		redactMap(field, t, key, cred)
 		return t
@@ -313,11 +321,11 @@ func redactTreeIn(field string, v any, key []byte, inCredential bool, has func(s
 }
 
 // redactString returns the string t, the value of field, with its credentials replaced.
-func redactString(field, t string, key []byte, inCredential bool, has func(string) bool) string {
+func redactString(field, t string, key []byte, inCredential, paired bool) string {
 	if t == "" || markerPattern.MatchString(t) {
 		return t
 	}
-	if credentialName(field) || (inCredential && !isReference(field, has)) {
+	if credentialName(field) || (inCredential && !isReference(field, paired)) {
 		return redactedValue([]byte(t), key)
 	}
 	if text, ok := redactStructuredText(t, key); ok {
@@ -345,9 +353,9 @@ func redactMap(field string, t map[string]any, key []byte, cred bool) {
 		}
 	default:
 		redactNameValue(field, t, key)
-		has := func(k string) bool { _, ok := t[k]; return ok }
+		paired := referencePair(field, func(k string) bool { _, ok := t[k]; return ok })
 		for k, val := range t {
-			t[k] = redactTreeIn(k, val, key, cred, has)
+			t[k] = redactTreeIn(k, val, key, cred, paired)
 		}
 	}
 }
@@ -618,7 +626,7 @@ func redactYAMLDocument(top *yaml.Node, key []byte) bool {
 		return markYAMLScalar(top, key, false)
 	case yaml.MappingNode:
 	default:
-		return redactYAMLNode(top, key, false)
+		return redactYAMLNode(top, "", key, false)
 	}
 	changed := false
 	for i := 0; i+1 < len(top.Content); i += 2 {
@@ -626,35 +634,29 @@ func redactYAMLDocument(top *yaml.Node, key []byte) bool {
 		if dataFields[k.Value] {
 			changed = markAllYAML(v, key) || changed
 		} else {
-			changed = redactYAMLNode(&yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{k, v}}, key, false) || changed
+			changed = redactYAMLNode(&yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{k, v}}, "", key, false) || changed
 		}
 	}
 	return changed
 }
 
 // redactYAMLNode replaces, below n, the scalar values that the tree rules would redact, and
-// reports whether it replaced any. inCredential is set below a credential-named key.
-func redactYAMLNode(n *yaml.Node, key []byte, inCredential bool) bool {
+// reports whether it replaced any. field is the key n is the value of, and inCredential is
+// set below a credential-named key.
+func redactYAMLNode(n *yaml.Node, field string, key []byte, inCredential bool) bool {
 	changed := false
 	switch n.Kind {
 	case yaml.MappingNode:
-		has := func(name string) bool {
-			for i := 0; i+1 < len(n.Content); i += 2 {
-				if n.Content[i].Value == name {
-					return true
-				}
-			}
-			return false
-		}
+		paired := referencePair(field, func(name string) bool { return yamlMappingHas(n, name) })
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			k, v := n.Content[i], n.Content[i+1]
 			cred := inCredential || credentialName(k.Value)
 			if v.Kind == yaml.ScalarNode {
-				redact := cred && (!inCredential || !isReference(k.Value, has))
+				redact := cred && (!inCredential || !isReference(k.Value, paired))
 				changed = markYAMLScalar(v, key, redact) || changed
 				continue
 			}
-			changed = redactYAMLNode(v, key, cred) || changed
+			changed = redactYAMLNode(v, k.Value, key, cred) || changed
 		}
 	case yaml.SequenceNode:
 		for _, c := range n.Content {
@@ -662,11 +664,21 @@ func redactYAMLNode(n *yaml.Node, key []byte, inCredential bool) bool {
 				changed = markYAMLScalar(c, key, inCredential) || changed
 				continue
 			}
-			changed = redactYAMLNode(c, key, inCredential) || changed
+			changed = redactYAMLNode(c, field, key, inCredential) || changed
 		}
 	case yaml.DocumentNode, yaml.AliasNode, yaml.ScalarNode:
 	}
 	return changed
+}
+
+// yamlMappingHas reports whether the mapping n holds the key name.
+func yamlMappingHas(n *yaml.Node, name string) bool {
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if n.Content[i].Value == name {
+			return true
+		}
+	}
+	return false
 }
 
 // markYAMLScalar replaces the scalar n with a marker when redact is set or its value looks

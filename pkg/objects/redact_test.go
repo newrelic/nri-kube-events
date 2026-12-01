@@ -793,4 +793,24 @@ func TestRedactThirdReviewCases(t *testing.T) {
 		}
 		assert.Equal(t, "line one\nline two: kept", manifest("line one\nline two: kept"), "prose stays")
 	})
+	t.Run("key and path are references only in a ref or items", func(t *testing.T) {
+		out := Redact(map[string]any{"apiVersion": "x/v1", "kind": "X", "metadata": map[string]any{"name": "x"},
+			"spec": map[string]any{
+				"credentials":       map[string]any{"key": secretValue, "path": "/etc/creds"},
+				"apiKey":            map[string]any{"name": "api", "key": secretValue},
+				"passwordSecretRef": map[string]any{"name": "db", "key": "password"},
+				"env":               map[string]any{"valueFrom": map[string]any{"secretKeyRef": map[string]any{"name": "db", "key": "password"}}},
+				"secret":            map[string]any{"items": []any{map[string]any{"key": "tls.crt", "path": "tls.crt"}}},
+				"values":            "apiKey:\n  name: api\n  key: " + secretValue + "\ntokenRef:\n  name: api\n  key: token\n",
+			}}, key)
+		got := spec(out)
+		assert.Equal(t, expectRedacted(key, secretValue), got["credentials"].(map[string]any)["key"])
+		assert.Equal(t, expectRedacted(key, "/etc/creds"), got["credentials"].(map[string]any)["path"])
+		assert.Equal(t, map[string]any{"name": "api", "key": expectRedacted(key, secretValue)}, got["apiKey"])
+		assert.Equal(t, map[string]any{"name": "db", "key": "password"}, got["passwordSecretRef"])
+		assert.Equal(t, map[string]any{"name": "db", "key": "password"}, got["env"].(map[string]any)["valueFrom"].(map[string]any)["secretKeyRef"])
+		assert.Equal(t, map[string]any{"key": "tls.crt", "path": "tls.crt"}, got["secret"].(map[string]any)["items"].([]any)[0])
+		assert.NotContains(t, got["values"], secretValue)
+		assert.Contains(t, got["values"], "key: token")
+	})
 }
