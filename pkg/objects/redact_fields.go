@@ -77,14 +77,16 @@ var referenceLeaves = map[string]bool{
 var pairedReferenceLeaves = map[string]bool{"key": true, "path": true}
 
 // referencePair reports whether a map, the value of field, refers to a credential by key:
-// a *Ref with a name, such as secretKeyRef or passwordSecretRef {name, key}, or an element
-// of a volume's items {key, path}. has reports whether the map holds a field.
+// a *SecretRef or *KeyRef with a name, such as secretKeyRef or passwordSecretRef {name,
+// key}, or an element of a volume's items {key, path}. Another ref below a credential-named
+// field, such as gitRef, may hold the credential, so its key is redacted. has reports
+// whether the map holds a field.
 func referencePair(field string, has func(string) bool) bool {
 	if field == "items" {
 		return has("key") && has("path")
 	}
-	n := normalizeName(field)
-	return (strings.HasSuffix(n, "ref") || strings.HasSuffix(n, "refs")) && has("name")
+	n := strings.TrimSuffix(normalizeName(field), "s")
+	return (strings.HasSuffix(n, "secretref") || strings.HasSuffix(n, "keyref")) && has("name")
 }
 
 // isReference reports whether a field below a credential-named field holds an identifier

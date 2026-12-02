@@ -320,7 +320,7 @@ func TestRedactLoneKeyUnderCredentialField(t *testing.T) {
 		"auth":     map[string]any{"credentials": map[string]any{"key": value}},
 		"tokenRef": map[string]any{"secretKeyRef": map[string]any{"name": "api", "key": "token"}},
 		"secret":   map[string]any{"items": []any{map[string]any{"key": "tls.crt", "path": "tls.crt"}}},
-		"values":   "auth:\n  credentials:\n    key: " + value + "\n  ref:\n    name: api\n    key: token\n",
+		"values":   "auth:\n  credentials:\n    key: " + value + "\n  secretRef:\n    name: api\n    key: token\n",
 	}
 	out := Redact(map[string]any{"apiVersion": "x/v1", "kind": "X", "metadata": map[string]any{"name": "x"}, "spec": spec}, key)
 	got := out["spec"].(map[string]any)
@@ -879,4 +879,21 @@ func TestRedactFourthReviewCases(t *testing.T) {
 		got := Redact(obj, key)["metadata"].(map[string]any)["annotations"].(map[string]any)["example.com/values"].(string)
 		assert.NotContains(t, got, secretValue)
 	})
+}
+
+// key is a reference only in a map whose name ends in SecretRef or KeyRef; below a
+// credential-named field, any other ref, such as gitRef, may hold the credential.
+func TestRedactKeyReferenceSuffixes(t *testing.T) {
+	key := []byte("k")
+	secretValue := "hunter2xyz"
+	out := Redact(map[string]any{"apiVersion": "x/v1", "kind": "X", "metadata": map[string]any{"name": "x"},
+		"spec": map[string]any{
+			"credentials":       map[string]any{"gitRef": map[string]any{"name": "x", "key": secretValue}},
+			"passwordSecretRef": map[string]any{"name": "db", "key": "password"},
+			"auth":              map[string]any{"secretKeyRef": map[string]any{"name": "db", "key": "token"}},
+		}}, key)
+	spec := out["spec"].(map[string]any)
+	assert.Equal(t, expectRedacted(key, secretValue), spec["credentials"].(map[string]any)["gitRef"].(map[string]any)["key"])
+	assert.Equal(t, map[string]any{"name": "db", "key": "password"}, spec["passwordSecretRef"])
+	assert.Equal(t, map[string]any{"name": "db", "key": "token"}, spec["auth"].(map[string]any)["secretKeyRef"])
 }
