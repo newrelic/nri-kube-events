@@ -748,16 +748,27 @@ func redactAllStrings(v any, key []byte) any {
 // alias is followed to the value it repeats, such as the value of foo in foo: &p hunter2
 // and password: *p, so that value is redacted at its anchor and every use of it.
 func markAllYAML(n *yaml.Node, key []byte) bool {
+	return markAllYAMLOnce(n, key, map[*yaml.Node]bool{})
+}
+
+// markAllYAMLOnce is markAllYAML over nodes not in seen. Each node is visited once, so an
+// anchor that holds an alias to itself, as in a: &x [*x], terminates, and anchors nested
+// through aliases cost time linear in the text, not exponential in the nesting.
+func markAllYAMLOnce(n *yaml.Node, key []byte, seen map[*yaml.Node]bool) bool {
+	if n == nil || seen[n] {
+		return false
+	}
+	seen[n] = true
 	switch n.Kind {
 	case yaml.ScalarNode:
 		return markYAMLScalar(n, key, true)
 	case yaml.AliasNode:
-		return n.Alias != nil && markAllYAML(n.Alias, key)
+		return markAllYAMLOnce(n.Alias, key, seen)
 	case yaml.DocumentNode, yaml.SequenceNode, yaml.MappingNode:
 	}
 	changed := false
 	for _, c := range n.Content {
-		changed = markAllYAML(c, key) || changed
+		changed = markAllYAMLOnce(c, key, seen) || changed
 	}
 	return changed
 }

@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -836,5 +837,46 @@ func TestRedactThirdReviewCases(t *testing.T) {
 			"spec": map[string]any{"resources": []any{map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "data": map[string]any{"a": "plainvalue"}}}}}, key)
 		res := spec(embedded)["resources"].([]any)[0].(map[string]any)
 		assert.Equal(t, expectRedacted(key, "plainvalue"), res["data"].(map[string]any)["a"])
+	})
+}
+
+func TestRedactFourthReviewCases(t *testing.T) {
+	key := []byte("k")
+	secretValue := "hunter2xyz"
+	manifest := func(text string) string {
+		out := Redact(map[string]any{"apiVersion": "fleet.cattle.io/v1alpha1", "kind": "Bundle", "metadata": map[string]any{"name": "b"},
+			"spec": map[string]any{"manifest": text}}, key)
+		return out["spec"].(map[string]any)["manifest"].(string)
+	}
+
+	t.Run("a self-referencing anchor under a credential name terminates", func(t *testing.T) {
+		got := manifest("a: &x [" + secretValue + ", *x]\npassword: *x\n")
+		assert.NotContains(t, got, secretValue)
+	})
+	t.Run("nested anchors are redacted in linear time", func(t *testing.T) {
+		var b strings.Builder
+		b.WriteString("l0: &l0 [" + secretValue + "]\n")
+		for i := 1; i <= 7; i++ {
+			fmt.Fprintf(&b, "l%d: &l%d [", i, i)
+			for j := 0; j < 9; j++ {
+				if j > 0 {
+					b.WriteString(", ")
+				}
+				fmt.Fprintf(&b, "*l%d", i-1)
+			}
+			b.WriteString("]\n")
+		}
+		b.WriteString("password: *l7\n")
+		start := time.Now()
+		got := manifest(b.String())
+		assert.Less(t, time.Since(start), time.Second, "9^7 alias expansions would take seconds")
+		assert.NotContains(t, got, secretValue)
+	})
+	t.Run("a self-referencing anchor in an annotation terminates", func(t *testing.T) {
+		obj := map[string]any{"apiVersion": "v1", "kind": "Service", "metadata": map[string]any{"name": "s", "annotations": map[string]any{
+			"example.com/values": "a: &x [" + secretValue + ", *x]\npassword: *x\n",
+		}}}
+		got := Redact(obj, key)["metadata"].(map[string]any)["annotations"].(map[string]any)["example.com/values"].(string)
+		assert.NotContains(t, got, secretValue)
 	})
 }
