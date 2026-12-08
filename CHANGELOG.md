@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## Unreleased
 
+### enhancement
+- Add `automountServiceAccountToken` and `projectedServiceAccountToken` chart values so the integration can run with `automountServiceAccountToken: false`. When enabled, a short-lived projected token, the cluster CA and the namespace are mounted only in the `kube-events` container.
+
 ## v2.26.0 - 2026-12-07
 
 ### 🛡️ Security notices
