@@ -53,6 +53,9 @@ spec:
           volumeMounts:
             - name: config-volume
               mountPath: /app/config
+            {{- if include "nri-kube-events.projectedToken.enabled" . }}
+            {{- include "nri-kube-events.projectedToken.volumeMount" . | nindent 12 }}
+            {{- end }}
         {{- if .Values.sinks.newRelicInfra }}
         - name: forwarder
           image: {{ include "nri-kube-events.compatibility.images.agent" . }}
@@ -92,6 +95,9 @@ spec:
           {{- end }}
         {{- end }}
       serviceAccountName: {{ include "newrelic.common.serviceAccount.name" . }}
+      {{- with include "nri-kube-events.automountServiceAccountToken" . }}
+      {{ . }}
+      {{- end }}
       volumes:
         {{- if .Values.sinks.newRelicInfra }}
         - name: config
@@ -110,6 +116,9 @@ spec:
           emptyDir: {}
         - name: tmpfs-tmp
           emptyDir: {}
+        {{- if include "nri-kube-events.projectedToken.enabled" . }}
+        {{- include "nri-kube-events.projectedToken.volume" . | nindent 8 }}
+        {{- end }}
       {{- with include "newrelic.common.priorityClassName" . }}
       priorityClassName: {{ . }}
       {{- end }}
